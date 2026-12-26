@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.png" alt="ELM327 Dash — Tableau de bord OBD-II Bluetooth pour Android" width="100%" />
+  <img src="docs/logo.svg" alt="ELM327 Dash Logo" width="112" />
 </p>
 
 <h1 align="center">ELM327 Dash</h1>
@@ -19,9 +19,13 @@
   </a>
 </p>
 
+<p align="center">
+  <img src="docs/banner.png" alt="ELM327 Dash — Tableau de bord OBD-II Bluetooth pour Android" width="100%" />
+</p>
+
 ## Téléchargement
 
-Téléchargez la dernière version de l'APK directement depuis les [**Releases GitHub**](https://github.com/gringo1er-rgb/elm327-dashboard/releases/latest) (`ELM327Dash-1.0.0.apk`).
+Téléchargez la dernière version de l'APK directement depuis les [**Releases GitHub**](https://github.com/gringo1er-rgb/elm327-dashboard/releases/latest) (`ELM327Dash-1.0.1.apk`).
 
 ---
 

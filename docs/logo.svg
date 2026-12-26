@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512" role="img" aria-label="ELM327 Dash Logo">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="43%" r="68%">
+      <stop offset="0%" stop-color="#182438"/>
+      <stop offset="56%" stop-color="#0D131F"/>
+      <stop offset="100%" stop-color="#070A10"/>
+    </radialGradient>
+    <radialGradient id="ambientGlow" cx="50%" cy="47%" r="42%">
+      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#00E5FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bezelGrad" x1="15%" y1="15%" x2="85%" y2="85%">
+      <stop offset="0%" stop-color="#3E516E"/>
+      <stop offset="50%" stop-color="#121824"/>
+      <stop offset="100%" stop-color="#283852"/>
+    </linearGradient>
+    <radialGradient id="faceGrad" cx="50%" cy="40%" r="58%">
+      <stop offset="0%" stop-color="#1B263B"/>
+      <stop offset="82%" stop-color="#0A0F18"/>
+      <stop offset="100%" stop-color="#06090F"/>
+    </radialGradient>
+    <linearGradient id="arcGrad" x1="10%" y1="90%" x2="90%" y2="15%">
+      <stop offset="0%" stop-color="#00E676"/>
+      <stop offset="58%" stop-color="#00E5FF"/>
+      <stop offset="100%" stop-color="#2979FF"/>
+    </linearGradient>
+    <linearGradient id="needleGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3A475E"/>
+      <stop offset="45%" stop-color="#FF2A4B"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <linearGradient id="hubGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#607596"/>
+      <stop offset="100%" stop-color="#141C2B"/>
+    </linearGradient>
+    <clipPath id="squircleClip">
+      <rect x="4" y="4" width="100" height="100" rx="26" ry="26"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#squircleClip)">
+    <rect x="0" y="0" width="108" height="108" fill="url(#bgGrad)"/>
+    <circle cx="54" cy="50" r="46" fill="url(#ambientGlow)"/>
+    <circle cx="54" cy="54" r="42" fill="none" stroke="#22324A" stroke-width="1"/>
+  </g>
+  <rect x="4.75" y="4.75" width="98.5" height="98.5" rx="25.25" ry="25.25" fill="none" stroke="#2C3E59" stroke-width="1.5"/>
+
+  <!-- Machined dial bezel & face -->
+  <circle cx="54" cy="54" r="37" fill="url(#bezelGrad)"/>
+  <circle cx="54" cy="54" r="34.2" fill="url(#faceGrad)"/>
+
+  <!-- Track background -->
+  <path d="M 33.85 74.15 A 28.5 28.5 0 1 1 74.15 74.15" fill="none" stroke="#1A2436" stroke-width="5" stroke-linecap="round"/>
+
+  <!-- Active glowing arc -->
+  <path d="M 33.85 74.15 A 28.5 28.5 0 1 1 78.68 39.75" fill="none" stroke="#00E5FF" stroke-opacity="0.22" stroke-width="8" stroke-linecap="round"/>
+  <path d="M 33.85 74.15 A 28.5 28.5 0 1 1 78.68 39.75" fill="none" stroke="url(#arcGrad)" stroke-width="4.5" stroke-linecap="round"/>
+
+  <!-- Amber warning & Crimson redline -->
+  <path d="M 78.68 39.75 A 28.5 28.5 0 0 1 82.5 54" fill="none" stroke="#FFB300" stroke-width="4.5" stroke-linecap="butt"/>
+  <path d="M 82.5 54 A 28.5 28.5 0 0 1 74.15 74.15" fill="none" stroke="#FF2A4B" stroke-width="4.5" stroke-linecap="round"/>
+
+  <!-- Major ticks -->
+  <g stroke="#DCE7F7" stroke-width="1.9" stroke-linecap="round">
+    <line x1="39.3" y1="68.7" x2="36.3" y2="71.7"/>
+    <line x1="33.2" y1="54" x2="29" y2="54"/>
+    <line x1="39.3" y1="39.3" x2="36.3" y2="36.3"/>
+    <line x1="54" y1="33.2" x2="54" y2="29"/>
+    <line x1="68.7" y1="39.3" x2="71.7" y2="36.3"/>
+  </g>
+  <g stroke="#FF2A4B" stroke-width="1.9" stroke-linecap="round">
+    <line x1="74.8" y1="54" x2="79" y2="54"/>
+    <line x1="68.7" y1="68.7" x2="71.7" y2="71.7"/>
+  </g>
+
+  <!-- Bluetooth emblem -->
+  <path d="M 50.5 69.2 L 57.5 75.5 L 54 78.7 L 54 66 L 57.5 69.2 L 50.5 75.5" fill="none" stroke="#00E5FF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Needle glow & body -->
+  <line x1="54" y1="54" x2="78.8" y2="44.0" stroke="#FF2A4B" stroke-opacity="0.32" stroke-width="5.2" stroke-linecap="round"/>
+  <polygon points="46.4,55.7 53.1,51.7 78.6,43.5 79.0,44.5 54.9,56.3 47.4,58.1" fill="url(#needleGrad)"/>
+
+  <!-- Hub cap -->
+  <circle cx="54" cy="54" r="5.6" fill="url(#hubGrad)"/>
+  <circle cx="54" cy="54" r="2.3" fill="#00E5FF"/>
+</svg>
