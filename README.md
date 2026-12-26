@@ -14,7 +14,14 @@
   <img src="https://img.shields.io/badge/Kotlin-2.3-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/OBD--II-ELM327%20Bluetooth-00E5FF?style=flat-square&logo=bluetooth&logoColor=white" alt="ELM327 Bluetooth" />
+  <a href="https://github.com/gringo1er-rgb/elm327-dashboard/releases/latest">
+    <img src="https://img.shields.io/github/v/release/gringo1er-rgb/elm327-dashboard?style=flat-square&color=00E676&label=T%C3%A9l%C3%A9charger%20APK" alt="Télécharger APK" />
+  </a>
 </p>
+
+## Téléchargement
+
+Téléchargez la dernière version de l'APK directement depuis les [**Releases GitHub**](https://github.com/gringo1er-rgb/elm327-dashboard/releases/latest) (`ELM327Dash-1.0.0.apk`).
 
 ---
 

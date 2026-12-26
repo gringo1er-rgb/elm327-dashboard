@@ -12,13 +12,31 @@ android {
     minSdk = 26
     targetSdk = 36
     versionCode = 1
-    versionName = "1.0"
+    versionName = "1.0.0"
+  }
+
+  signingConfigs {
+    create("release") {
+      val file = System.getenv("ELM327_SIGNING_FILE")
+      if (file != null) {
+        storeFile = file(file)
+        storePassword = System.getenv("ELM327_SIGNING_PASSWORD")
+        keyAlias = System.getenv("ELM327_KEY_ALIAS") ?: "elm327"
+        keyPassword = System.getenv("ELM327_SIGNING_PASSWORD")
+      }
+    }
   }
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      signingConfig = if (System.getenv("ELM327_SIGNING_FILE") != null) {
+        signingConfigs.getByName("release")
+      } else {
+        signingConfigs.getByName("debug")
+      }
     }
   }
   compileOptions {
