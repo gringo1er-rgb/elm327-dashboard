@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,7 @@ fun TelemetryMetricCard(
     progress: Float? = null,
     severity: MetricSeverity = MetricSeverity.NORMAL,
     compact: Boolean = false,
+    onClick: (() -> Unit)? = null,
 ) {
     val effectiveAccent = when (severity) {
         MetricSeverity.NORMAL -> accentColor
@@ -89,6 +91,7 @@ fun TelemetryMetricCard(
                 )
             )
             .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(
                 horizontal = if (compact) 10.dp else 12.dp,
                 vertical = if (compact) 8.dp else 10.dp,

@@ -17,6 +17,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -26,14 +27,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.elm327.dashboard.obd.DashboardSettings
+import com.elm327.dashboard.obd.FuelType
 import com.elm327.dashboard.ui.theme.CockpitBackground
 import com.elm327.dashboard.ui.theme.CockpitBorder
 import com.elm327.dashboard.ui.theme.CockpitSurface
 import com.elm327.dashboard.ui.theme.CockpitSurfaceElevated
+import com.elm327.dashboard.ui.theme.NeonAmber
 import com.elm327.dashboard.ui.theme.NeonCyan
+import com.elm327.dashboard.ui.theme.NeonEmerald
 import com.elm327.dashboard.ui.theme.TextMuted
 import com.elm327.dashboard.ui.theme.TextPrimary
 import com.elm327.dashboard.ui.theme.TextSecondary
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,6 +102,129 @@ fun SettingsSheet(
                     onClick = { onUpdateSettings { it.copy(useFahrenheit = true) } },
                     modifier = Modifier.weight(1f),
                 )
+            }
+
+            // Engine profile for Speed-Density consumption (vehicles without MAF sensor)
+            SettingsSectionLabel("PROFIL MOTEUR (CONSO INSTANTANÉE SANS MAF)")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FuelType.entries.forEach { fuel ->
+                    SelectableChip(
+                        label = fuel.label,
+                        selected = settings.fuelType == fuel,
+                        onClick = { onUpdateSettings { it.copy(fuelType = fuel) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(1.0f, 1.2f, 1.5f, 1.6f, 2.0f, 3.0f).forEach { liters ->
+                    SelectableChip(
+                        label = String.format(Locale.US, "%.1fL", liters),
+                        selected = abs(settings.engineDisplacementLiters - liters) < 0.05f,
+                        onClick = { onUpdateSettings { it.copy(engineDisplacementLiters = liters) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            // Virtual Fuel Tank for vehicles without OBD PID 012F (e.g. Renault / Nissan)
+            SettingsSectionLabel("JAUGE CARBURANT VIRTUELLE (SANS PID 012F)")
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(CockpitSurfaceElevated)
+                    .border(1.dp, CockpitBorder, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val currentVirt = settings.virtualFuelRemainingLiters
+                val statusText = if (currentVirt != null && settings.tankCapacityLiters > 0f) {
+                    val pct = ((currentVirt / settings.tankCapacityLiters) * 100f).roundToInt().coerceIn(0, 100)
+                    String.format(Locale.US, "Estimé : %d %% (%.1f / %.0f L)", pct, currentVirt, settings.tankCapacityLiters)
+                } else {
+                    "Pour les véhicules dont le calculateur ne transmet pas le niveau carburant (ex. Renault Twingo 2, Nissan Note 2) : indiquez votre plein ici."
+                }
+                Text(
+                    text = statusText,
+                    color = if (currentVirt != null) NeonEmerald else TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+
+                // Tank capacity presets
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(40f, 45f, 50f, 60f).forEach { cap ->
+                        SelectableChip(
+                            label = "${cap.toInt()} L",
+                            selected = abs(settings.tankCapacityLiters - cap) < 2.5f,
+                            onClick = {
+                                onUpdateSettings { prev ->
+                                    val newRem = prev.virtualFuelRemainingLiters?.coerceAtMost(cap)
+                                    prev.copy(tankCapacityLiters = cap, virtualFuelRemainingLiters = newRem)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                // Quick fill presets
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(
+                        "25 %" to 0.25f,
+                        "50 %" to 0.50f,
+                        "75 %" to 0.75f,
+                        "Plein" to 1.00f,
+                    ).forEach { (label, frac) ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (frac >= 0.99f) NeonAmber else CockpitSurface)
+                                .border(
+                                    1.dp,
+                                    if (frac >= 0.99f) NeonAmber else CockpitBorder,
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .clickable {
+                                    onUpdateSettings { prev ->
+                                        prev.copy(virtualFuelRemainingLiters = prev.tankCapacityLiters * frac)
+                                    }
+                                }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (frac >= 0.99f) CockpitBackground else TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+
+                if (currentVirt != null) {
+                    TextButton(
+                        onClick = { onUpdateSettings { it.copy(virtualFuelRemainingLiters = null) } },
+                        modifier = Modifier.align(Alignment.End),
+                    ) {
+                        Text("Désactiver la jauge virtuelle", color = TextMuted, fontSize = 12.sp)
+                    }
+                }
             }
 
             // Tachometer scale
@@ -187,7 +317,7 @@ private fun SelectableChip(
         Text(
             text = label,
             color = if (selected) CockpitBackground else TextPrimary,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
         )
     }

@@ -3,7 +3,7 @@ package com.elm327.dashboard.obd
 import kotlin.math.roundToInt
 
 /**
- * Pure-Kotlin OBD-II / ELM327 response parser.
+ * Pure-Kotlin OBD-II / ELM327 response parser & Speed-Density fuel calculator.
  * Handles responses with or without spaces, multi-line frames, echoes, and common ELM error tokens.
  */
 object ObdParser {
@@ -66,6 +66,35 @@ object ObdParser {
         return result
     }
 
+    /**
+     * Decodes a 4-byte OBD-II supported-PID bitmask (e.g. PID 00, 20, 40) into a set of full
+     * Mode 01 command strings such as "010C", "0111", "0145".
+     */
+    fun parseSupportedPids(raw: String, basePidHex: String): Set<String> {
+        val bytes = extractMode01Bytes(raw, basePidHex, 4) ?: return emptySet()
+        val base = basePidHex.toIntOrNull(16) ?: return emptySet()
+        val mask = (bytes[0].toLong() shl 24) or
+            (bytes[1].toLong() shl 16) or
+            (bytes[2].toLong() shl 8) or
+            bytes[3].toLong()
+
+        val supported = mutableSetOf<String>()
+        for (bit in 1..32) {
+            val shift = 32 - bit
+            if (((mask ushr shift) and 1L) != 0L) {
+                val pidNum = base + bit
+                supported.add(String.format("01%02X", pidNum))
+            }
+        }
+        return supported
+    }
+
+    /** Generic 1-byte percentage PID (A * 100 / 255), e.g. 04, 11, 2F, 45, 47, 49, 4A, 5A. */
+    fun parsePercentPid(raw: String, pidHex: String): Float? {
+        val bytes = extractMode01Bytes(raw, pidHex, 1) ?: return null
+        return (bytes[0] * 100f) / 255f
+    }
+
     /** PID 010C: Engine RPM = ((A * 256) + B) / 4 */
     fun parseRpm(raw: String): Int? {
         val bytes = extractMode01Bytes(raw, "0C", 2) ?: return null
@@ -85,16 +114,10 @@ object ObdParser {
     }
 
     /** PID 0104: Calculated Engine Load (%) = A * 100 / 255 */
-    fun parseEngineLoadPercent(raw: String): Float? {
-        val bytes = extractMode01Bytes(raw, "04", 1) ?: return null
-        return (bytes[0] * 100f) / 255f
-    }
+    fun parseEngineLoadPercent(raw: String): Float? = parsePercentPid(raw, "04")
 
-    /** PID 0111: Throttle Position (%) = A * 100 / 255 */
-    fun parseThrottlePercent(raw: String): Float? {
-        val bytes = extractMode01Bytes(raw, "11", 1) ?: return null
-        return (bytes[0] * 100f) / 255f
-    }
+    /** PID 0111 (or fallback 0145/0147/0149/014A/015A): Throttle / Accelerator Pedal Position (%) */
+    fun parseThrottlePercent(raw: String, pidHex: String = "11"): Float? = parsePercentPid(raw, pidHex)
 
     /** PID 010F: Intake Air Temperature (°C) = A - 40 */
     fun parseIntakeAirTempC(raw: String): Int? {
@@ -109,15 +132,25 @@ object ObdParser {
     }
 
     /** PID 012F: Fuel Tank Level Input (%) = A * 100 / 255 */
-    fun parseFuelLevelPercent(raw: String): Float? {
-        val bytes = extractMode01Bytes(raw, "2F", 1) ?: return null
-        return (bytes[0] * 100f) / 255f
-    }
+    fun parseFuelLevelPercent(raw: String): Float? = parsePercentPid(raw, "2F")
 
     /** PID 0110: MAF Air Flow Rate (g/s) = ((A * 256) + B) / 100 */
     fun parseMafGramsPerSec(raw: String): Float? {
         val bytes = extractMode01Bytes(raw, "10", 2) ?: return null
         return ((bytes[0] * 256) + bytes[1]) / 100f
+    }
+
+    /** PID 015E: Direct ECU Engine Fuel Rate (L/h) = ((A * 256) + B) / 20 */
+    fun parseFuelRateLPerHour(raw: String): Float? {
+        val bytes = extractMode01Bytes(raw, "5E", 2) ?: return null
+        return ((bytes[0] * 256) + bytes[1]) / 20f
+    }
+
+    /** PID 0142: Control Module Voltage (V) = ((A * 256) + B) / 1000 */
+    fun parseControlModuleVoltage(raw: String): Float? {
+        val bytes = extractMode01Bytes(raw, "42", 2) ?: return null
+        val v = ((bytes[0] * 256) + bytes[1]) / 1000f
+        return if (v in 5.0f..32.0f) v else null
     }
 
     /** PID 015C: Engine Oil Temperature (°C) = A - 40 */
@@ -196,12 +229,121 @@ object ObdParser {
     }
 
     /**
-     * Estimates instantaneous fuel consumption (L/100 km) from MAF (g/s) and speed (km/h).
-     * Assumes stoichiometric gasoline AFR (14.7) and density (745 g/L).
+     * Estimates Mass Air Flow (g/s) using the Ideal Gas Law Speed-Density equation
+     * for vehicles without a MAF sensor (e.g., Renault Twingo 2, Nissan Note 2).
+     *
+     * MAF (g/s) = (RPM * MAP_kPa / (IAT_K * 120)) * (VE / 100) * displacementL * (28.97 / 8.314)
+     */
+    fun estimateMafFromMap(
+        rpm: Int,
+        mapKpa: Int,
+        intakeAirTempC: Int = 25,
+        displacementLiters: Float = 1.2f,
+        volumetricEfficiencyPercent: Int = 80,
+    ): Float? {
+        if (rpm < 300 || mapKpa <= 5 || displacementLiters <= 0.2f) return null
+        val tempKelvin = (intakeAirTempC + 273.15f).coerceAtLeast(220f)
+        val imap = (rpm.toFloat() * mapKpa.toFloat()) / tempKelvin
+        val ve = (volumetricEfficiencyPercent.coerceIn(40, 120)) / 100f
+        val maf = (imap / 120f) * ve * displacementLiters * (28.97f / 8.314f)
+        return maf.coerceIn(0.4f, 350f)
+    }
+
+    data class FuelFlowEstimate(
+        val litersPerHour: Float,
+        val litersPer100Km: Float?,
+        val source: String,
+    )
+
+    /**
+     * Computes instantaneous fuel flow (L/h) and consumption (L/100 km) using the best available source:
+     * 1. Direct ECU fuel rate (PID 015E)
+     * 2. MAF sensor (PID 0110)
+     * 3. Speed-Density from MAP (010B) + IAT (010F) + RPM (010C)
+     * 4. Load-based approximation from Engine Load (0104) + RPM (010C)
+     */
+    fun estimateFuelFlow(
+        rpm: Int,
+        speedKmh: Int,
+        directFuelRateLPerHour: Float?,
+        mafGramsPerSec: Float?,
+        mapKpa: Int?,
+        intakeAirTempC: Int?,
+        engineLoadPercent: Float?,
+        displacementLiters: Float = 1.2f,
+        fuelType: FuelType = FuelType.PETROL,
+        volumetricEfficiencyPercent: Int = 80,
+    ): FuelFlowEstimate? {
+        if (rpm < 350) return null
+
+        val (litersPerHour, source) = when {
+            directFuelRateLPerHour != null && directFuelRateLPerHour >= 0f -> {
+                directFuelRateLPerHour to "ECU (015E)"
+            }
+            mafGramsPerSec != null && mafGramsPerSec > 0.1f -> {
+                val lph = mafToLitersPerHour(mafGramsPerSec, fuelType, engineLoadPercent)
+                lph to "MAF (0110)"
+            }
+            mapKpa != null && mapKpa > 5 -> {
+                val estMaf = estimateMafFromMap(
+                    rpm = rpm,
+                    mapKpa = mapKpa,
+                    intakeAirTempC = intakeAirTempC ?: 25,
+                    displacementLiters = displacementLiters,
+                    volumetricEfficiencyPercent = volumetricEfficiencyPercent,
+                ) ?: return null
+                val lph = mafToLitersPerHour(estMaf, fuelType, engineLoadPercent)
+                lph to "MAP Speed-Density"
+            }
+            engineLoadPercent != null -> {
+                val approxMap = (24f + (engineLoadPercent.coerceIn(0f, 100f) / 100f) * 76f).roundToInt()
+                val estMaf = estimateMafFromMap(
+                    rpm = rpm,
+                    mapKpa = approxMap,
+                    intakeAirTempC = intakeAirTempC ?: 25,
+                    displacementLiters = displacementLiters,
+                    volumetricEfficiencyPercent = volumetricEfficiencyPercent,
+                ) ?: return null
+                val lph = mafToLitersPerHour(estMaf, fuelType, engineLoadPercent)
+                lph to "Charge + Régime"
+            }
+            else -> return null
+        }
+
+        val clampedLph = litersPerHour.coerceIn(0.2f, 65.0f)
+        val lPer100 = if (speedKmh >= 5) {
+            ((clampedLph / speedKmh.toFloat()) * 100f).coerceIn(0.5f, 45.0f)
+        } else {
+            null
+        }
+        return FuelFlowEstimate(
+            litersPerHour = clampedLph,
+            litersPer100Km = lPer100,
+            source = source,
+        )
+    }
+
+    private fun mafToLitersPerHour(
+        mafGramsPerSec: Float,
+        fuelType: FuelType,
+        engineLoadPercent: Float?,
+    ): Float {
+        // Diesels run lean at partial load (AFR ranges from ~45:1 at idle to ~18:1 at full load).
+        val effectiveAfr = if (fuelType == FuelType.DIESEL) {
+            val load = (engineLoadPercent ?: 45f).coerceIn(10f, 100f) / 100f
+            42f - (load * 24f)
+        } else {
+            fuelType.stoichiometricAfr
+        }
+        return (mafGramsPerSec * 3600f) / (effectiveAfr * fuelType.densityGramsPerLiter)
+    }
+
+    /**
+     * Backward-compatible convenience helper for MAF-only instantaneous consumption (L/100 km).
      */
     fun estimateConsumptionL100(mafGramsPerSec: Float?, speedKmh: Int): Float? {
         if (mafGramsPerSec == null || mafGramsPerSec <= 0.1f || speedKmh < 5) return null
-        val litersPerHour = (mafGramsPerSec * 3600f) / (14.7f * 745f)
+        val litersPerHour = (mafGramsPerSec * 3600f) / (FuelType.PETROL.stoichiometricAfr * FuelType.PETROL.densityGramsPerLiter)
         val lPer100 = (litersPerHour / speedKmh.toFloat()) * 100f
         return lPer100.coerceIn(0.5f, 45.0f)
     }

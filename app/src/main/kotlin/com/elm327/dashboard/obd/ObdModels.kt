@@ -1,19 +1,35 @@
 package com.elm327.dashboard.obd
 
+enum class FuelType(
+    val label: String,
+    val stoichiometricAfr: Float,
+    val densityGramsPerLiter: Float,
+) {
+    PETROL(label = "Essence", stoichiometricAfr = 14.7f, densityGramsPerLiter = 745f),
+    DIESEL(label = "Diesel", stoichiometricAfr = 14.5f, densityGramsPerLiter = 835f),
+    E85(label = "E85", stoichiometricAfr = 9.8f, densityGramsPerLiter = 785f),
+}
+
 data class ObdTelemetry(
     val rpm: Int = 0,
     val speedKmh: Int = 0,
     val coolantTempC: Int? = null,
     val engineLoadPercent: Float? = null,
     val throttlePercent: Float? = null,
+    val throttleLabel: String = "Papillon",
     val intakeAirTempC: Int? = null,
     val intakeManifoldKpa: Int? = null,
     val fuelLevelPercent: Float? = null,
+    val fuelLevelIsEstimated: Boolean = false,
     val batteryVoltage: Float? = null,
     val mafGramsPerSec: Float? = null,
     val oilTempC: Int? = null,
     val estimatedGear: String = "N",
     val instantConsumptionL100: Float? = null,
+    val instantFuelRateLPerHour: Float? = null,
+    val averageConsumptionL100: Float? = null,
+    val tripFuelLiters: Double = 0.0,
+    val consumptionSource: String = "",
     val dtcCount: Int = 0,
     val milOn: Boolean = false,
     val dtcCodes: List<DtcInfo> = emptyList(),
@@ -67,4 +83,10 @@ data class DashboardSettings(
     val autoReconnect: Boolean = false,
     val lastDeviceAddress: String? = null,
     val lastDeviceName: String? = null,
+    // Vehicle profile used for Speed-Density consumption & virtual fuel gauge (when ECU lacks MAF / 012F)
+    val engineDisplacementLiters: Float = 1.2f,
+    val fuelType: FuelType = FuelType.PETROL,
+    val volumetricEfficiencyPercent: Int = 80,
+    val tankCapacityLiters: Float = 42f,
+    val virtualFuelRemainingLiters: Float? = null,
 )

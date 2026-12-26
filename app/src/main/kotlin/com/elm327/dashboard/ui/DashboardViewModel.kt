@@ -29,12 +29,19 @@ data class DtcUiState(
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsStorage = SettingsStorage(application)
-    private val bluetoothClient = Elm327BluetoothClient(application)
+    private val _settings = MutableStateFlow(settingsStorage.load())
+    val settings: StateFlow<DashboardSettings> = _settings.asStateFlow()
+
+    private val bluetoothClient = Elm327BluetoothClient(
+        context = application,
+        settingsProvider = { _settings.value },
+        onFuelConsumed = { litersUsed ->
+            decrementVirtualFuel(litersUsed)
+        },
+    )
     private val simulator = ObdSimulator()
 
     private val _isDemoMode = MutableStateFlow(false)
-    private val _settings = MutableStateFlow(settingsStorage.load())
-    val settings: StateFlow<DashboardSettings> = _settings.asStateFlow()
 
     private val _pairedDevices = MutableStateFlow<List<BluetoothDeviceInfo>>(emptyList())
     val pairedDevices: StateFlow<List<BluetoothDeviceInfo>> = _pairedDevices.asStateFlow()
@@ -56,6 +63,12 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     ) { demo, btTelemetry, simTelemetry ->
         if (demo) simTelemetry else btTelemetry
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), ObdTelemetry())
+
+    private fun decrementVirtualFuel(litersUsed: Double) {
+        val current = _settings.value.virtualFuelRemainingLiters ?: return
+        val remaining = (current - litersUsed.toFloat()).coerceAtLeast(0f)
+        updateSettings { it.copy(virtualFuelRemainingLiters = remaining) }
+    }
 
     fun isBluetoothAvailable(): Boolean = bluetoothClient.isBluetoothAvailable()
 

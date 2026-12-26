@@ -29,9 +29,13 @@ import java.util.UUID
 
 /**
  * Bluetooth Classic SPP (RFCOMM) client for ELM327 v1.5 / v2.1 OBD-II adapters.
+ * Supports automatic PID discovery (0100/0120/0140), multi-PID throttle/pedal fallbacks
+ * (Renault, Nissan, PSA, etc.), and Speed-Density fuel consumption when MAF is absent.
  */
 class Elm327BluetoothClient(
     private val context: Context,
+    private val settingsProvider: () -> DashboardSettings = { DashboardSettings() },
+    private val onFuelConsumed: (Double) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val ioMutex = Mutex()
@@ -49,6 +53,20 @@ class Elm327BluetoothClient(
 
     private val unsupportedPidMisses = mutableMapOf<String, Int>()
     private val disabledPids = mutableSetOf<String>()
+    private val supportedPids = mutableSetOf<String>()
+
+    private data class ThrottleCandidate(val cmd: String, val pidHex: String, val label: String)
+
+    private val throttleCandidates = listOf(
+        ThrottleCandidate("0111", "11", "Papillon"),
+        ThrottleCandidate("0145", "45", "Papillon"),
+        ThrottleCandidate("0147", "47", "Papillon"),
+        ThrottleCandidate("0149", "49", "Accélérateur"),
+        ThrottleCandidate("015A", "5A", "Accélérateur"),
+        ThrottleCandidate("014A", "4A", "Accélérateur"),
+    )
+
+    private var activeThrottleCandidate: ThrottleCandidate? = null
 
     private val bluetoothAdapter: BluetoothAdapter?
         get() = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -110,6 +128,9 @@ class Elm327BluetoothClient(
         connectionJob = scope.launch {
             unsupportedPidMisses.clear()
             disabledPids.clear()
+            supportedPids.clear()
+            activeThrottleCandidate = null
+            _telemetry.value = ObdTelemetry()
             _connectionState.value = ConnectionState.Connecting(resolvedName)
 
             try {
@@ -159,6 +180,8 @@ class Elm327BluetoothClient(
         _telemetry.update {
             it.copy(
                 tripDistanceKm = 0.0,
+                tripFuelLiters = 0.0,
+                averageConsumptionL100 = null,
                 maxSpeedKmh = 0,
                 maxRpm = 0,
                 tripElapsedSeconds = 0L,
@@ -223,10 +246,50 @@ class Elm327BluetoothClient(
         sendCommandLocked("ATAT1", timeoutMs = 1500L) // Adaptive timing auto 1
         sendCommandLocked("ATSP0", timeoutMs = 1500L) // Auto protocol detection
 
-        _connectionState.value = ConnectionState.Initializing(deviceName, "Recherche calculateur véhicule…")
-        sendCommandLocked("0100", timeoutMs = 6000L)
+        _connectionState.value = ConnectionState.Initializing(deviceName, "Détection des capteurs véhicule…")
+        val raw00 = sendCommandLocked("0100", timeoutMs = 6000L)
+        supportedPids.addAll(ObdParser.parseSupportedPids(raw00, "00"))
+
+        if ("0120" in supportedPids || supportedPids.isEmpty()) {
+            val raw20 = sendCommandLocked("0120", timeoutMs = 2000L)
+            supportedPids.addAll(ObdParser.parseSupportedPids(raw20, "20"))
+        }
+        if ("0140" in supportedPids || supportedPids.isEmpty()) {
+            val raw40 = sendCommandLocked("0140", timeoutMs = 2000L)
+            supportedPids.addAll(ObdParser.parseSupportedPids(raw40, "40"))
+        }
+
+        // Probe the best working throttle/accelerator PID right away (handles Twingo 2, Note 2, diesels, etc.)
+        activeThrottleCandidate = probeBestThrottleCandidateLocked()
+
         val protoRaw = sendCommandLocked("ATDP", timeoutMs = 1500L)
         ObdParser.parseProtocolName(protoRaw)
+    }
+
+    private suspend fun probeBestThrottleCandidateLocked(): ThrottleCandidate? {
+        // Prioritize candidates advertised in the ECU bitmask, then try remaining fallbacks.
+        val ordered = if (supportedPids.isNotEmpty()) {
+            throttleCandidates.sortedByDescending { it.cmd in supportedPids }
+        } else {
+            throttleCandidates
+        }
+        for (candidate in ordered) {
+            val raw = sendCommandLocked(candidate.cmd, timeoutMs = 1200L)
+            if (ObdParser.parseThrottlePercent(raw, candidate.pidHex) != null) {
+                return candidate
+            }
+        }
+        return null
+    }
+
+    private fun isPidWorthQuerying(cmd: String): Boolean {
+        if (cmd in disabledPids) return false
+        // If we successfully read the ECU's supported-PID bitmasks, skip unsupported optional PIDs
+        // immediately so polling stays blazing fast.
+        if (supportedPids.isNotEmpty() && cmd !in supportedPids) {
+            return false
+        }
+        return true
     }
 
     private suspend fun runPollingLoop() {
@@ -234,77 +297,168 @@ class Elm327BluetoothClient(
         var lastCycleStartMs = System.currentTimeMillis()
         val sessionStartMs = lastCycleStartMs
         var smoothedHz = 0f
+        var pendingFuelPersistLiters = 0.0
 
         while (currentCoroutineContext().isActive && socket?.isConnected == true) {
             val nowMs = System.currentTimeMillis()
-            val dtSec = ((nowMs - lastCycleStartMs).coerceAtLeast(1L)) / 1000.0
+            val dtSec = ((nowMs - lastCycleStartMs).coerceAtLeast(1L).coerceAtMost(5000L)) / 1000.0
             lastCycleStartMs = nowMs
 
             // Fast tier (every cycle): RPM + Speed for smooth needles
             val rpm = queryPid("010C") { ObdParser.parseRpm(it) }
             val speed = queryPid("010D") { ObdParser.parseSpeedKmh(it) }
 
-            // Medium tier (every 3 cycles): Load, Throttle, MAP/Boost, MAF
+            // Medium tier (every 3 cycles): Load, Throttle/Pedal, MAP/Boost, MAF, Direct Fuel Rate
             var load: Float? = null
             var throttle: Float? = null
             var mapKpa: Int? = null
             var maf: Float? = null
+            var directFuelRate: Float? = null
             if (cycle % 3L == 0L) {
-                load = queryPid("0104") { ObdParser.parseEngineLoadPercent(it) }
-                throttle = queryPid("0111") { ObdParser.parseThrottlePercent(it) }
-                mapKpa = queryPid("010B") { ObdParser.parseIntakeManifoldKpa(it) }
-                maf = queryPid("0110") { ObdParser.parseMafGramsPerSec(it) }
+                if (isPidWorthQuerying("0104")) {
+                    load = queryPid("0104") { ObdParser.parseEngineLoadPercent(it) }
+                }
+                val throttleCand = activeThrottleCandidate
+                if (throttleCand != null) {
+                    throttle = queryPid(throttleCand.cmd) { ObdParser.parseThrottlePercent(it, throttleCand.pidHex) }
+                }
+                if (isPidWorthQuerying("010B")) {
+                    mapKpa = queryPid("010B") { ObdParser.parseIntakeManifoldKpa(it) }
+                }
+                if (isPidWorthQuerying("0110")) {
+                    maf = queryPid("0110") { ObdParser.parseMafGramsPerSec(it) }
+                }
+                if (isPidWorthQuerying("015E")) {
+                    directFuelRate = queryPid("015E") { ObdParser.parseFuelRateLPerHour(it) }
+                }
             }
 
             // Slow tier (every 12 cycles): Coolant, Intake Temp, Fuel, Battery, Oil, MIL/DTC count
             var coolant: Int? = null
             var intakeTemp: Int? = null
-            var fuel: Float? = null
+            var ecuFuel: Float? = null
             var voltage: Float? = null
             var oilTemp: Int? = null
             var monitorStatus: Pair<Boolean, Int>? = null
             if (cycle % 12L == 0L) {
-                coolant = queryPid("0105") { ObdParser.parseCoolantTempC(it) }
-                intakeTemp = queryPid("010F") { ObdParser.parseIntakeAirTempC(it) }
-                fuel = queryPid("012F") { ObdParser.parseFuelLevelPercent(it) }
+                if (isPidWorthQuerying("0105")) {
+                    coolant = queryPid("0105") { ObdParser.parseCoolantTempC(it) }
+                }
+                if (isPidWorthQuerying("010F")) {
+                    intakeTemp = queryPid("010F") { ObdParser.parseIntakeAirTempC(it) }
+                }
+                if (isPidWorthQuerying("012F")) {
+                    ecuFuel = queryPid("012F") { ObdParser.parseFuelLevelPercent(it) }
+                }
                 voltage = queryRaw("ATRV") { ObdParser.parseBatteryVoltage(it) }
-                oilTemp = queryPid("015C") { ObdParser.parseOilTempC(it) }
-                monitorStatus = queryPid("0101") { ObdParser.parseMonitorStatus(it) }
+                if (voltage == null && isPidWorthQuerying("0142")) {
+                    voltage = queryPid("0142") { ObdParser.parseControlModuleVoltage(it) }
+                }
+                if (isPidWorthQuerying("015C")) {
+                    oilTemp = queryPid("015C") { ObdParser.parseOilTempC(it) }
+                }
+                if (isPidWorthQuerying("0101")) {
+                    monitorStatus = queryPid("0101") { ObdParser.parseMonitorStatus(it) }
+                }
             }
 
             val cycleElapsedSec = ((System.currentTimeMillis() - nowMs).coerceAtLeast(1L)) / 1000f
             val instantHz = 1f / cycleElapsedSec
             smoothedHz = if (smoothedHz == 0f) instantHz else smoothedHz * 0.7f + instantHz * 0.3f
 
+            val settings = settingsProvider()
+            var fuelDeltaThisCycle = 0.0
+
             _telemetry.update { prev ->
                 val newRpm = rpm ?: prev.rpm
                 val newSpeed = speed ?: prev.speedKmh
                 val newMaf = maf ?: prev.mafGramsPerSec
+                val newMap = mapKpa ?: prev.intakeManifoldKpa
+                val newIat = intakeTemp ?: prev.intakeAirTempC
+                val newLoad = load ?: prev.engineLoadPercent
                 val distanceDeltaKm = (newSpeed / 3600.0) * dtSec
+
+                val fuelEstimate = ObdParser.estimateFuelFlow(
+                    rpm = newRpm,
+                    speedKmh = newSpeed,
+                    directFuelRateLPerHour = directFuelRate,
+                    mafGramsPerSec = newMaf,
+                    mapKpa = newMap,
+                    intakeAirTempC = newIat,
+                    engineLoadPercent = newLoad,
+                    displacementLiters = settings.engineDisplacementLiters,
+                    fuelType = settings.fuelType,
+                    volumetricEfficiencyPercent = settings.volumetricEfficiencyPercent,
+                )
+
+                val newTripDistance = prev.tripDistanceKm + distanceDeltaKm
+                fuelDeltaThisCycle = if (fuelEstimate != null) {
+                    (fuelEstimate.litersPerHour.toDouble() / 3600.0) * dtSec
+                } else {
+                    0.0
+                }
+                val newTripFuelLiters = prev.tripFuelLiters + fuelDeltaThisCycle
+                val avgL100 = if (newTripDistance >= 0.15 && newTripFuelLiters > 0.001) {
+                    ((newTripFuelLiters / newTripDistance) * 100.0).toFloat().coerceIn(0.5f, 45.0f)
+                } else {
+                    prev.averageConsumptionL100
+                }
+
+                // Prefer real ECU fuel level (012F); otherwise use persisted virtual tank if configured.
+                val hasRealFuel = ecuFuel != null || (prev.fuelLevelPercent != null && !prev.fuelLevelIsEstimated)
+                val resolvedFuelPercent: Float?
+                val resolvedFuelEstimated: Boolean
+                if (hasRealFuel) {
+                    resolvedFuelPercent = ecuFuel ?: prev.fuelLevelPercent
+                    resolvedFuelEstimated = false
+                } else {
+                    val virtLiters = settings.virtualFuelRemainingLiters
+                    if (virtLiters != null && settings.tankCapacityLiters > 1f) {
+                        resolvedFuelPercent = ((virtLiters / settings.tankCapacityLiters) * 100f).coerceIn(0f, 100f)
+                        resolvedFuelEstimated = true
+                    } else {
+                        resolvedFuelPercent = null
+                        resolvedFuelEstimated = false
+                    }
+                }
 
                 prev.copy(
                     rpm = newRpm,
                     speedKmh = newSpeed,
                     coolantTempC = coolant ?: prev.coolantTempC,
-                    engineLoadPercent = load ?: prev.engineLoadPercent,
+                    engineLoadPercent = newLoad,
                     throttlePercent = throttle ?: prev.throttlePercent,
-                    intakeAirTempC = intakeTemp ?: prev.intakeAirTempC,
-                    intakeManifoldKpa = mapKpa ?: prev.intakeManifoldKpa,
-                    fuelLevelPercent = fuel ?: prev.fuelLevelPercent,
+                    throttleLabel = activeThrottleCandidate?.label ?: prev.throttleLabel,
+                    intakeAirTempC = newIat,
+                    intakeManifoldKpa = newMap,
+                    fuelLevelPercent = resolvedFuelPercent,
+                    fuelLevelIsEstimated = resolvedFuelEstimated,
                     batteryVoltage = voltage ?: prev.batteryVoltage,
                     mafGramsPerSec = newMaf,
                     oilTempC = oilTemp ?: prev.oilTempC,
                     estimatedGear = ObdParser.estimateGear(newRpm, newSpeed),
-                    instantConsumptionL100 = ObdParser.estimateConsumptionL100(newMaf, newSpeed),
+                    instantConsumptionL100 = fuelEstimate?.litersPer100Km,
+                    instantFuelRateLPerHour = fuelEstimate?.litersPerHour,
+                    averageConsumptionL100 = avgL100,
+                    tripFuelLiters = newTripFuelLiters,
+                    consumptionSource = fuelEstimate?.source ?: prev.consumptionSource,
                     milOn = monitorStatus?.first ?: prev.milOn,
                     dtcCount = monitorStatus?.second ?: prev.dtcCount,
                     pollingHz = smoothedHz,
-                    tripDistanceKm = prev.tripDistanceKm + distanceDeltaKm,
+                    tripDistanceKm = newTripDistance,
                     maxSpeedKmh = maxOf(prev.maxSpeedKmh, newSpeed),
                     maxRpm = maxOf(prev.maxRpm, newRpm),
                     tripElapsedSeconds = (System.currentTimeMillis() - sessionStartMs) / 1000L,
                     lastUpdatedMs = System.currentTimeMillis(),
                 )
+            }
+
+            if (fuelDeltaThisCycle > 0.0) {
+                pendingFuelPersistLiters += fuelDeltaThisCycle
+                if (pendingFuelPersistLiters >= 0.02) {
+                    onFuelConsumed(pendingFuelPersistLiters)
+                    pendingFuelPersistLiters = 0.0
+                }
             }
 
             cycle++

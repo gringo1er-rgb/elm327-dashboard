@@ -2,6 +2,7 @@ package com.elm327.dashboard.obd
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,6 +27,34 @@ class ObdParserTest {
     }
 
     @Test
+    fun parseSupportedPids_decodesBitmask() {
+        // 0xBE = 1011 1110 -> PIDs 01, 03, 04, 05, 06, 07
+        // 0x3E = 0011 1110 -> PIDs 0B, 0C, 0D, 0E, 0F
+        // 0xA8 = 1010 1000 -> PIDs 11, 13, 15
+        // 0x13 = 0001 0011 -> PIDs 1C, 1F, 20
+        val pids = ObdParser.parseSupportedPids("41 00 BE 3E A8 13", "00")
+        assertTrue("0104" in pids)
+        assertTrue("0105" in pids)
+        assertTrue("010B" in pids)
+        assertTrue("010C" in pids)
+        assertTrue("010D" in pids)
+        assertTrue("010F" in pids)
+        assertTrue("0111" in pids)
+        assertTrue("0120" in pids)
+        assertFalse("0110" in pids) // MAF absent (Speed-Density car like Twingo 2!)
+    }
+
+    @Test
+    fun parseThrottleFallbackPids_worksForRenaultAndNissan() {
+        // Relative throttle position 0145 = 0x80 -> ~50.2%
+        assertEquals(50.2f, ObdParser.parseThrottlePercent("41 45 80", "45")!!, 0.1f)
+        // Accelerator pedal D 0149 = 0x40 -> ~25.1%
+        assertEquals(25.1f, ObdParser.parseThrottlePercent("41 49 40", "49")!!, 0.1f)
+        // Relative accelerator pedal 015A = 0xFF -> 100%
+        assertEquals(100f, ObdParser.parseThrottlePercent("41 5A FF", "5A")!!, 0.1f)
+    }
+
+    @Test
     fun parseTemperatures_andPercentages() {
         // 0x82 = 130 -> 130 - 40 = 90 °C
         assertEquals(90, ObdParser.parseCoolantTempC("41 05 82"))
@@ -42,10 +71,14 @@ class ObdParserTest {
     }
 
     @Test
-    fun parseMap_Maf_Voltage_andMonitorStatus() {
+    fun parseMap_Maf_FuelRate_Voltage_andMonitorStatus() {
         assertEquals(150, ObdParser.parseIntakeManifoldKpa("41 0B 96"))
         // 0x0A28 = 2600 -> 26.00 g/s
         assertEquals(26.0f, ObdParser.parseMafGramsPerSec("41 10 0A 28")!!, 0.01f)
+        // PID 015E: 0x0064 = 100 -> 100 / 20 = 5.0 L/h
+        assertEquals(5.0f, ObdParser.parseFuelRateLPerHour("41 5E 00 64")!!, 0.01f)
+        // PID 0142: 0x3714 = 14100 -> 14.1 V
+        assertEquals(14.1f, ObdParser.parseControlModuleVoltage("41 42 37 14")!!, 0.01f)
         assertEquals(14.2f, ObdParser.parseBatteryVoltage("14.2V\r>")!!, 0.01f)
         assertNull(ObdParser.parseBatteryVoltage("NO DATA"))
 
@@ -58,6 +91,59 @@ class ObdParserTest {
         val okStatus = ObdParser.parseMonitorStatus("41 01 00 07 65 00")!!
         assertFalse(okStatus.first)
         assertEquals(0, okStatus.second)
+    }
+
+    @Test
+    fun estimateFuelFlow_speedDensityWithoutMaf_matchesReal1200ccCar() {
+        // 1.2L petrol cruising at 90 km/h, 2800 RPM, MAP 55 kPa, IAT 25 °C -> ~5.26 L/100 km
+        val cruise = ObdParser.estimateFuelFlow(
+            rpm = 2800,
+            speedKmh = 90,
+            directFuelRateLPerHour = null,
+            mafGramsPerSec = null,
+            mapKpa = 55,
+            intakeAirTempC = 25,
+            engineLoadPercent = 45f,
+            displacementLiters = 1.2f,
+            fuelType = FuelType.PETROL,
+            volumetricEfficiencyPercent = 80,
+        )
+        assertNotNull(cruise)
+        assertEquals("MAP Speed-Density", cruise!!.source)
+        assertEquals(4.73f, cruise.litersPerHour, 0.25f)
+        assertEquals(5.26f, cruise.litersPer100Km!!, 0.3f)
+
+        // Idling at 0 km/h -> L/h is provided, L/100km is null
+        val idle = ObdParser.estimateFuelFlow(
+            rpm = 750,
+            speedKmh = 0,
+            directFuelRateLPerHour = null,
+            mafGramsPerSec = null,
+            mapKpa = 32,
+            intakeAirTempC = 25,
+            engineLoadPercent = 22f,
+            displacementLiters = 1.2f,
+        )
+        assertNotNull(idle)
+        assertNull(idle!!.litersPer100Km)
+        assertEquals(0.74f, idle.litersPerHour, 0.2f)
+    }
+
+    @Test
+    fun estimateFuelFlow_loadFallbackWhenNeitherMafNorMap() {
+        val est = ObdParser.estimateFuelFlow(
+            rpm = 2500,
+            speedKmh = 80,
+            directFuelRateLPerHour = null,
+            mafGramsPerSec = null,
+            mapKpa = null,
+            intakeAirTempC = null,
+            engineLoadPercent = 40f,
+            displacementLiters = 1.2f,
+        )
+        assertNotNull(est)
+        assertEquals("Charge + Régime", est!!.source)
+        assertTrue(est.litersPer100Km!! in 3.0f..10.0f)
     }
 
     @Test

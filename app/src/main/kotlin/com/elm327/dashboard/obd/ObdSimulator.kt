@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -25,6 +24,7 @@ class ObdSimulator {
 
     private var job: Job? = null
     private var tripDistanceKm = 0.0
+    private var tripFuelLiters = 0.0
     private var maxSpeed = 0
     private var maxRpm = 0
     private var startTimeMs = 0L
@@ -36,6 +36,7 @@ class ObdSimulator {
         stop()
         startTimeMs = System.currentTimeMillis()
         tripDistanceKm = 0.0
+        tripFuelLiters = 0.0
         maxSpeed = 0
         maxRpm = 0
 
@@ -107,7 +108,25 @@ class ObdSimulator {
 
                 val speedInt = speed.roundToInt()
                 val rpmInt = rpm.roundToInt()
+                val fuelFlow = ObdParser.estimateFuelFlow(
+                    rpm = rpmInt,
+                    speedKmh = speedInt,
+                    directFuelRateLPerHour = null,
+                    mafGramsPerSec = maf,
+                    mapKpa = mapKpa,
+                    intakeAirTempC = intakeAir,
+                    engineLoadPercent = load,
+                )
+
                 tripDistanceKm += (speed / 3600.0) * dt
+                if (fuelFlow != null) {
+                    tripFuelLiters += (fuelFlow.litersPerHour / 3600.0) * dt
+                }
+                val avgL100 = if (tripDistanceKm >= 0.05 && tripFuelLiters > 0.001) {
+                    ((tripFuelLiters / tripDistanceKm) * 100.0).toFloat().coerceIn(0.5f, 45.0f)
+                } else {
+                    null
+                }
                 maxSpeed = maxOf(maxSpeed, speedInt)
                 maxRpm = maxOf(maxRpm, rpmInt)
 
@@ -119,14 +138,20 @@ class ObdSimulator {
                     coolantTempC = coolant.roundToInt(),
                     engineLoadPercent = load,
                     throttlePercent = targetThrottle,
+                    throttleLabel = "Papillon",
                     intakeAirTempC = intakeAir,
                     intakeManifoldKpa = mapKpa,
                     fuelLevelPercent = fuel,
+                    fuelLevelIsEstimated = false,
                     batteryVoltage = battery,
                     mafGramsPerSec = maf,
                     oilTempC = oilTemp,
                     estimatedGear = if (gear == 0) "N" else gear.toString(),
-                    instantConsumptionL100 = ObdParser.estimateConsumptionL100(maf, speedInt),
+                    instantConsumptionL100 = fuelFlow?.litersPer100Km,
+                    instantFuelRateLPerHour = fuelFlow?.litersPerHour,
+                    averageConsumptionL100 = avgL100,
+                    tripFuelLiters = tripFuelLiters,
+                    consumptionSource = "Simulation",
                     dtcCount = 0,
                     milOn = false,
                     dtcCodes = emptyList(),
@@ -146,6 +171,7 @@ class ObdSimulator {
 
     fun resetTripStats() {
         tripDistanceKm = 0.0
+        tripFuelLiters = 0.0
         maxSpeed = 0
         maxRpm = 0
         startTimeMs = System.currentTimeMillis()

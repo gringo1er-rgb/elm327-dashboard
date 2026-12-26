@@ -94,6 +94,7 @@ private data class MetricCardSpec(
     val accent: Color,
     val progress: Float? = null,
     val severity: MetricSeverity = MetricSeverity.NORMAL,
+    val onClick: (() -> Unit)? = null,
 )
 
 @Composable
@@ -118,7 +119,12 @@ fun DashboardScreen(
     val speedUnit = if (settings.useMph) "mph" else "km/h"
     val tempUnit = if (settings.useFahrenheit) "°F" else "°C"
 
-    val metricCards = buildMetricCards(telemetry, settings, tempUnit)
+    val metricCards = buildMetricCards(
+        telemetry = telemetry,
+        settings = settings,
+        tempUnit = tempUnit,
+        onOpenSettings = onOpenSettings,
+    )
 
     Box(
         modifier = modifier
@@ -665,6 +671,7 @@ private fun MetricGrid(
                         progress = item.progress,
                         severity = item.severity,
                         compact = compact,
+                        onClick = item.onClick,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -791,6 +798,7 @@ private fun buildMetricCards(
     telemetry: ObdTelemetry,
     settings: DashboardSettings,
     tempUnit: String,
+    onOpenSettings: () -> Unit,
 ): List<MetricCardSpec> {
     val coolantC = telemetry.coolantTempC
     val coolantSeverity = when {
@@ -822,12 +830,23 @@ private fun buildMetricCards(
         fuel < 18f -> MetricSeverity.WARNING
         else -> MetricSeverity.NORMAL
     }
+    val fuelLabel = if (telemetry.fuelLevelIsEstimated) "Carburant (est.)" else "Carburant"
 
     val boostBar = telemetry.boostBar
     val boostText = boostBar?.let {
         val sign = if (it >= 0f) "+" else ""
         String.format(Locale.US, "%s%.2f", sign, it)
     } ?: "--"
+
+    val (consoValue, consoUnit) = when {
+        telemetry.instantConsumptionL100 != null -> {
+            String.format(Locale.US, "%.1f", telemetry.instantConsumptionL100) to "L/100"
+        }
+        telemetry.instantFuelRateLPerHour != null -> {
+            String.format(Locale.US, "%.1f", telemetry.instantFuelRateLPerHour) to "L/h"
+        }
+        else -> "--" to "L/100"
+    }
 
     val list = mutableListOf(
         MetricCardSpec(
@@ -857,7 +876,7 @@ private fun buildMetricCards(
             progress = telemetry.engineLoadPercent?.let { it / 100f },
         ),
         MetricCardSpec(
-            label = "Papillon",
+            label = telemetry.throttleLabel,
             value = telemetry.throttlePercent?.roundToInt()?.toString() ?: "--",
             unit = "%",
             icon = Icons.Rounded.Tune,
@@ -873,18 +892,19 @@ private fun buildMetricCards(
             progress = telemetry.intakeManifoldKpa?.let { ((it - 25f) / 200f).coerceIn(0f, 1f) },
         ),
         MetricCardSpec(
-            label = "Carburant",
-            value = fuel?.roundToInt()?.toString() ?: "--",
-            unit = "%",
+            label = fuelLabel,
+            value = fuel?.roundToInt()?.toString() ?: "Régler",
+            unit = if (fuel != null) "%" else "",
             icon = Icons.Rounded.LocalGasStation,
             accent = NeonAmber,
             progress = fuel?.let { it / 100f },
             severity = fuelSeverity,
+            onClick = if (fuel == null || telemetry.fuelLevelIsEstimated) onOpenSettings else null,
         ),
         MetricCardSpec(
             label = "Conso Inst.",
-            value = telemetry.instantConsumptionL100?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
-            unit = "L/100",
+            value = consoValue,
+            unit = consoUnit,
             icon = Icons.Rounded.WaterDrop,
             accent = NeonEmerald,
         ),
@@ -896,6 +916,18 @@ private fun buildMetricCards(
             accent = NeonCyan,
         ),
     )
+
+    telemetry.averageConsumptionL100?.let { avgL100 ->
+        list.add(
+            MetricCardSpec(
+                label = "Conso Moy.",
+                value = String.format(Locale.US, "%.1f", avgL100),
+                unit = "L/100",
+                icon = Icons.Rounded.WaterDrop,
+                accent = NeonCyan,
+            )
+        )
+    }
 
     telemetry.oilTempC?.let { oilC ->
         list.add(

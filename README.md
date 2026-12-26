@@ -25,7 +25,7 @@
 
 ## Téléchargement
 
-Téléchargez la dernière version de l'APK directement depuis les [**Releases GitHub**](https://github.com/gringo1er-rgb/elm327-dashboard/releases/latest) (`ELM327Dash-1.0.1.apk`).
+Téléchargez la dernière version de l'APK directement depuis les [**Releases GitHub**](https://github.com/gringo1er-rgb/elm327-dashboard/releases/latest) (`ELM327Dash-1.1.0.apk`).
 
 ---
 
@@ -72,13 +72,13 @@ Téléchargez la dernière version de l'APK directement depuis les [**Releases G
 | Vitesse du véhicule | `010D` | `km/h` ou `mph` |
 | Température liquide de refroidissement | `0105` | `°C` ou `°F` |
 | Charge moteur calculée | `0104` | `%` |
-| Position du papillon | `0111` | `%` |
+| Position du papillon / accélérateur | `0111` (repli `0145`, `0147`, `0149`, `014A`, `015A`) | `%` |
 | Pression absolue admission (MAP / Turbo) | `010B` | `bar` (relatif) |
-| Niveau de carburant | `012F` | `%` |
-| Débit d'air massique (MAF) | `0110` | `g/s` (et estimation `L/100 km`) |
+| Niveau de carburant | `012F` (ou jauge virtuelle persistée) | `%` |
+| Consommation instantanée & moyenne | `015E`, `0110` (MAF) ou calcul Speed-Density (`MAP`+`IAT`+`RPM`) | `L/100 km` / `L/h` |
 | Température air d'admission (IAT) | `010F` | `°C` ou `°F` |
 | Température d'huile moteur | `015C` | `°C` ou `°F` |
-| Tension batterie | `ATRV` | `V` |
+| Tension batterie | `ATRV` (repli `0142`) | `V` |
 | Statut voyant moteur (MIL) & nombre DTC | `0101` | Compteur |
 | Lecture / Effacement codes défauts | `03` / `04` | Codes `P`/`C`/`B`/`U` |
 
