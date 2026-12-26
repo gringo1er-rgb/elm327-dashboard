@@ -1,0 +1,104 @@
+<p align="center">
+  <img src="docs/banner.png" alt="ELM327 Dash — Tableau de bord OBD-II Bluetooth pour Android" width="100%" />
+</p>
+
+<h1 align="center">ELM327 Dash</h1>
+
+<p align="center">
+  <strong>Tableau de bord automobile moderne pour Android connecté en Bluetooth à un boîtier OBD-II ELM327</strong><br/>
+  Compteurs analogiques à aiguilles animées · Interface responsive portrait &amp; paysage · Diagnostic DTC · Mode Démo intégré
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
+  <img src="https://img.shields.io/badge/Kotlin-2.3-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
+  <img src="https://img.shields.io/badge/OBD--II-ELM327%20Bluetooth-00E5FF?style=flat-square&logo=bluetooth&logoColor=white" alt="ELM327 Bluetooth" />
+</p>
+
+---
+
+## Fonctionnalités
+
+- **Compteurs analogiques à aiguilles animées** (`Canvas` Jetpack Compose) :
+  - **Compte-tours (RPM)** avec zone d'alerte, zone rouge, valeur numérique intégrée, pic `MAX` et **barre de Shift-Lights 12 LEDs**.
+  - **Compteur de vitesse** (`km/h` ou `mph`) avec arc lumineux dynamique et vitesse maximale atteinte.
+  - Animation fluide par ressort (spring) pour absorber les intervalles de lecture OBD-II sans saccades.
+- **Interface responsive (Portrait & Paysage)** :
+  - **Mode Paysage / Tablette / Support voiture** : combiné 3 colonnes (Compte-tours à gauche, hub central rapport engagé + shift-lights + trajet + télémétrie, Vitesse à droite).
+  - **Mode Portrait** : double cadran côte à côte, barre de statistiques de trajet et grille complète des capteurs moteur.
+  - Maintien de l'écran allumé (`FLAG_KEEP_SCREEN_ON`) et rotation fluide sans coupure de la connexion Bluetooth.
+- **Connexion Bluetooth ELM327 robuste** :
+  - Compatible avec les adaptateurs **ELM327 v1.5 / v2.1** Bluetooth Classic (profil SPP RFCOMM sécurisé avec repli automatique en RFCOMM non sécurisé).
+  - Mise en avant automatique des boîtiers OBD/ELM327 dans la liste des appareils appairés et reconnexion automatique optionnelle au dernier boîtier.
+  - Polling OBD-II hiérarchisé : lecture prioritaire à haute fréquence pour le régime et la vitesse, fréquence adaptée pour les capteurs secondaires, et désactivation automatique des PIDs non supportés par le véhicule.
+- **Informations moteur & trajet en temps réel** :
+  - Température liquide de refroidissement (°C / °F) avec alerte surchauffe
+  - Tension batterie (`ATRV`) avec alerte sous-tension / surtension
+  - Charge moteur (%), position papillon (%), pression d'admission / turbo (bar)
+  - Niveau de carburant (%), consommation instantanée estimée (L/100 km), température d'air d'admission, température d'huile et débitmètre d'air (MAF)
+  - Rapport de boîte estimé, distance parcourue, vitesse max, régime max et durée du trajet
+- **Diagnostic OBD-II (Codes défauts DTC)** :
+  - Lecture des codes défauts enregistrés (`Mode 03`) avec descriptions en français (`P0171`, `P0300`, `P0420`, etc.) et effacement sécurisé avec confirmation (`Mode 04`).
+- **Mode Démo intégré** :
+  - Simulateur de conduite réaliste (accélérations, passages de rapports, croisière, freinage) permettant de tester et présenter l'application sans véhicule.
+
+---
+
+## Captures d'écran
+
+| Vue Portrait | Cockpit Paysage | Diagnostic OBD (DTC) |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/portrait.png" alt="Vue Portrait" width="220" /> | <img src="docs/screenshots/landscape.png" alt="Cockpit Paysage" width="440" /> | <img src="docs/screenshots/dtc.png" alt="Diagnostic DTC" width="220" /> |
+
+---
+
+## PIDs OBD-II & commandes ELM327 supportés
+
+| Donnée | Commande / PID | Unité |
+| :--- | :---: | :--- |
+| Régime moteur (Compte-tours) | `010C` | `tr/min` |
+| Vitesse du véhicule | `010D` | `km/h` ou `mph` |
+| Température liquide de refroidissement | `0105` | `°C` ou `°F` |
+| Charge moteur calculée | `0104` | `%` |
+| Position du papillon | `0111` | `%` |
+| Pression absolue admission (MAP / Turbo) | `010B` | `bar` (relatif) |
+| Niveau de carburant | `012F` | `%` |
+| Débit d'air massique (MAF) | `0110` | `g/s` (et estimation `L/100 km`) |
+| Température air d'admission (IAT) | `010F` | `°C` ou `°F` |
+| Température d'huile moteur | `015C` | `°C` ou `°F` |
+| Tension batterie | `ATRV` | `V` |
+| Statut voyant moteur (MIL) & nombre DTC | `0101` | Compteur |
+| Lecture / Effacement codes défauts | `03` / `04` | Codes `P`/`C`/`B`/`U` |
+
+---
+
+## Utilisation avec un boîtier ELM327
+
+1. Branchez votre adaptateur **ELM327 Bluetooth** sur la prise OBD-II du véhicule et mettez le contact (ou démarrez le moteur).
+2. Appairez le boîtier dans les réglages Bluetooth d'Android (code PIN habituel : `1234` ou `0000`).
+3. Ouvrez **ELM327 Dash**, touchez **Connecter ELM327** et sélectionnez votre boîtier.
+4. Sans boîtier à portée de main, appuyez simplement sur **Démo** en haut à droite pour lancer la simulation.
+
+---
+
+## Compilation & Tests
+
+Prérequis : **JDK 17** et **Android SDK (API 36)**.
+
+```bash
+# Exécuter les tests unitaires (parseur OBD-II / DTC)
+./gradlew testDebugUnitTest
+
+# Compiler l'APK debug
+./gradlew assembleDebug
+
+# Installer sur un appareil Android connecté en USB
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+---
+
+## Licence
+
+MIT

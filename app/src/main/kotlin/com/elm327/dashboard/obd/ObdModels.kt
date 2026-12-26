@@ -1,0 +1,70 @@
+package com.elm327.dashboard.obd
+
+data class ObdTelemetry(
+    val rpm: Int = 0,
+    val speedKmh: Int = 0,
+    val coolantTempC: Int? = null,
+    val engineLoadPercent: Float? = null,
+    val throttlePercent: Float? = null,
+    val intakeAirTempC: Int? = null,
+    val intakeManifoldKpa: Int? = null,
+    val fuelLevelPercent: Float? = null,
+    val batteryVoltage: Float? = null,
+    val mafGramsPerSec: Float? = null,
+    val oilTempC: Int? = null,
+    val estimatedGear: String = "N",
+    val instantConsumptionL100: Float? = null,
+    val dtcCount: Int = 0,
+    val milOn: Boolean = false,
+    val dtcCodes: List<DtcInfo> = emptyList(),
+    val protocolName: String = "",
+    val pollingHz: Float = 0f,
+    val tripDistanceKm: Double = 0.0,
+    val maxSpeedKmh: Int = 0,
+    val maxRpm: Int = 0,
+    val tripElapsedSeconds: Long = 0L,
+    val lastUpdatedMs: Long = 0L,
+) {
+    /** Boost/vacuum relative to standard sea-level atmospheric pressure (101.3 kPa), in bar. */
+    val boostBar: Float?
+        get() = intakeManifoldKpa?.let { (it - 101.325f) / 100f }
+}
+
+data class DtcInfo(
+    val code: String,
+    val description: String,
+)
+
+sealed interface ConnectionState {
+    data object Disconnected : ConnectionState
+    data class Connecting(val deviceName: String) : ConnectionState
+    data class Initializing(val deviceName: String, val step: String) : ConnectionState
+    data class Connected(val deviceName: String, val protocol: String) : ConnectionState
+    data object DemoMode : ConnectionState
+    data class Error(val message: String) : ConnectionState
+
+    val isActive: Boolean
+        get() = this is Connected || this is DemoMode
+
+    val isBusy: Boolean
+        get() = this is Connecting || this is Initializing
+}
+
+data class BluetoothDeviceInfo(
+    val name: String,
+    val address: String,
+    val isPaired: Boolean,
+    val isLikelyObd: Boolean,
+)
+
+data class DashboardSettings(
+    val useMph: Boolean = false,
+    val useFahrenheit: Boolean = false,
+    val maxRpm: Int = 8000,
+    val redlineRpm: Int = 6500,
+    val maxSpeedKmh: Int = 260,
+    val keepScreenOn: Boolean = true,
+    val autoReconnect: Boolean = false,
+    val lastDeviceAddress: String? = null,
+    val lastDeviceName: String? = null,
+)
