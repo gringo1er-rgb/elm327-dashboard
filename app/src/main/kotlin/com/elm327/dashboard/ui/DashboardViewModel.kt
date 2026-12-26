@@ -11,6 +11,8 @@ import com.elm327.dashboard.obd.DtcInfo
 import com.elm327.dashboard.obd.Elm327BluetoothClient
 import com.elm327.dashboard.obd.ObdSimulator
 import com.elm327.dashboard.obd.ObdTelemetry
+import com.elm327.dashboard.obd.VehicleProfile
+import com.elm327.dashboard.obd.VinDecoder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 data class DtcUiState(
     val isLoading: Boolean = false,
@@ -29,15 +32,19 @@ data class DtcUiState(
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsStorage = SettingsStorage(application)
-    private val _settings = MutableStateFlow(settingsStorage.load())
+    private val initialState = settingsStorage.loadAppState()
+
+    private val _vehicles = MutableStateFlow(initialState.vehicles)
+    val vehicles: StateFlow<List<VehicleProfile>> = _vehicles.asStateFlow()
+
+    private val _settings = MutableStateFlow(initialState.settings)
     val settings: StateFlow<DashboardSettings> = _settings.asStateFlow()
 
     private val bluetoothClient = Elm327BluetoothClient(
         context = application,
         settingsProvider = { _settings.value },
-        onFuelConsumed = { litersUsed ->
-            decrementVirtualFuel(litersUsed)
-        },
+        onVinDetected = { vin -> handleDetectedVin(vin) },
+        onFuelConsumed = { litersUsed -> decrementVirtualFuel(litersUsed) },
     )
     private val simulator = ObdSimulator()
 
@@ -63,6 +70,96 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     ) { demo, btTelemetry, simTelemetry ->
         if (demo) simTelemetry else btTelemetry
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), ObdTelemetry())
+
+    /**
+     * Automatically matches a detected VIN (from OBD Mode 09 PID 02) to an existing local
+     * VehicleProfile or creates a new offline profile for this vehicle.
+     */
+    private fun handleDetectedVin(rawVin: String) {
+        val decoded = VinDecoder.decode(rawVin)
+        val currentList = _vehicles.value
+
+        // 1. Existing profile matching this VIN?
+        val existing = currentList.firstOrNull { it.vin.equals(decoded.vin, ignoreCase = true) }
+        if (existing != null) {
+            selectVehicle(existing.id)
+            return
+        }
+
+        // 2. If only the untouched default profile exists without a VIN, bind this VIN to it.
+        if (currentList.size == 1 && currentList[0].vin == null && currentList[0].name == "Mon véhicule") {
+            val bound = currentList[0].copy(
+                name = decoded.suggestedName,
+                vin = decoded.vin,
+                manufacturer = decoded.manufacturer,
+            )
+            val newList = listOf(bound)
+            _vehicles.value = newList
+            applyActiveVehicle(bound, newList)
+            return
+        }
+
+        // 3. Otherwise create a brand-new profile dedicated to this VIN.
+        val created = VehicleProfile(
+            id = UUID.randomUUID().toString(),
+            name = decoded.suggestedName,
+            vin = decoded.vin,
+            manufacturer = decoded.manufacturer,
+        )
+        val newList = currentList + created
+        _vehicles.value = newList
+        applyActiveVehicle(created, newList)
+    }
+
+    fun selectVehicle(vehicleId: String) {
+        val list = _vehicles.value
+        val target = list.firstOrNull { it.id == vehicleId } ?: return
+        applyActiveVehicle(target, list)
+    }
+
+    fun createNewVehicle(name: String = "Véhicule ${_vehicles.value.size + 1}") {
+        val created = VehicleProfile(
+            id = UUID.randomUUID().toString(),
+            name = name.trim().ifBlank { "Véhicule ${_vehicles.value.size + 1}" },
+        )
+        val newList = _vehicles.value + created
+        _vehicles.value = newList
+        applyActiveVehicle(created, newList)
+    }
+
+    fun renameActiveVehicle(newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        updateSettings { it.copy(activeVehicleName = trimmed) }
+    }
+
+    fun deleteVehicle(vehicleId: String) {
+        val list = _vehicles.value
+        if (list.size <= 1) return
+        val newList = list.filterNot { it.id == vehicleId }
+        _vehicles.value = newList
+        val nextActive = newList.firstOrNull { it.id == _settings.value.activeVehicleId } ?: newList.first()
+        applyActiveVehicle(nextActive, newList)
+    }
+
+    private fun applyActiveVehicle(vehicle: VehicleProfile, allVehicles: List<VehicleProfile>) {
+        val updatedSettings = _settings.value.copy(
+            activeVehicleId = vehicle.id,
+            activeVehicleName = vehicle.name,
+            activeVehicleVin = vehicle.vin,
+            activeVehicleManufacturer = vehicle.manufacturer,
+            maxRpm = vehicle.maxRpm,
+            redlineRpm = vehicle.redlineRpm,
+            maxSpeedKmh = vehicle.maxSpeedKmh,
+            engineDisplacementLiters = vehicle.engineDisplacementLiters,
+            fuelType = vehicle.fuelType,
+            volumetricEfficiencyPercent = vehicle.volumetricEfficiencyPercent,
+            tankCapacityLiters = vehicle.tankCapacityLiters,
+            virtualFuelRemainingLiters = vehicle.virtualFuelRemainingLiters,
+        )
+        _settings.value = updatedSettings
+        settingsStorage.saveAppState(updatedSettings, allVehicles, vehicle.id)
+    }
 
     private fun decrementVirtualFuel(litersUsed: Double) {
         val current = _settings.value.virtualFuelRemainingLiters ?: return
@@ -136,11 +233,30 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun updateSettings(transform: (DashboardSettings) -> DashboardSettings) {
-        _settings.update { prev ->
-            val updated = transform(prev)
-            settingsStorage.save(updated)
-            updated
+        val updated = transform(_settings.value)
+        val activeId = updated.activeVehicleId
+        val updatedVehicles = _vehicles.value.map { profile ->
+            if (profile.id == activeId) {
+                profile.copy(
+                    name = updated.activeVehicleName,
+                    vin = updated.activeVehicleVin,
+                    manufacturer = updated.activeVehicleManufacturer,
+                    engineDisplacementLiters = updated.engineDisplacementLiters,
+                    fuelType = updated.fuelType,
+                    volumetricEfficiencyPercent = updated.volumetricEfficiencyPercent,
+                    maxRpm = updated.maxRpm,
+                    redlineRpm = updated.redlineRpm,
+                    maxSpeedKmh = updated.maxSpeedKmh,
+                    tankCapacityLiters = updated.tankCapacityLiters,
+                    virtualFuelRemainingLiters = updated.virtualFuelRemainingLiters,
+                )
+            } else {
+                profile
+            }
         }
+        _vehicles.value = updatedVehicles
+        _settings.value = updated
+        settingsStorage.saveAppState(updated, updatedVehicles, activeId)
     }
 
     fun readDtcs() {

@@ -3,23 +3,39 @@ package com.elm327.dashboard.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,11 +44,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.elm327.dashboard.obd.DashboardSettings
 import com.elm327.dashboard.obd.FuelType
+import com.elm327.dashboard.obd.ObdTelemetry
+import com.elm327.dashboard.obd.VehicleProfile
 import com.elm327.dashboard.ui.theme.CockpitBackground
 import com.elm327.dashboard.ui.theme.CockpitBorder
 import com.elm327.dashboard.ui.theme.CockpitSurface
 import com.elm327.dashboard.ui.theme.CockpitSurfaceElevated
 import com.elm327.dashboard.ui.theme.NeonAmber
+import com.elm327.dashboard.ui.theme.NeonCrimson
 import com.elm327.dashboard.ui.theme.NeonCyan
 import com.elm327.dashboard.ui.theme.NeonEmerald
 import com.elm327.dashboard.ui.theme.TextMuted
@@ -46,10 +65,19 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsSheet(
     settings: DashboardSettings,
+    vehicles: List<VehicleProfile>,
+    telemetry: ObdTelemetry,
     onDismiss: () -> Unit,
     onUpdateSettings: ((DashboardSettings) -> DashboardSettings) -> Unit,
+    onSelectVehicle: (String) -> Unit,
+    onCreateVehicle: () -> Unit,
+    onRenameActiveVehicle: (String) -> Unit,
+    onDeleteVehicle: (String) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var nameDraft by remember(settings.activeVehicleId, settings.activeVehicleName) {
+        mutableStateOf(settings.activeVehicleName)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -66,46 +94,150 @@ fun SettingsSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                text = "Paramètres du tableau de bord",
+                text = "Paramètres & Véhicules",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary,
             )
 
-            // Units
-            SettingsSectionLabel("UNITÉS")
+            // Multi-vehicle offline VIN profiles
+            SettingsSectionLabel("MES VÉHICULES (DÉTECTION VIN HORS-LIGNE)")
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                SelectableChip(
-                    label = "km/h",
-                    selected = !settings.useMph,
-                    onClick = { onUpdateSettings { it.copy(useMph = false) } },
-                    modifier = Modifier.weight(1f),
-                )
-                SelectableChip(
-                    label = "mph",
-                    selected = settings.useMph,
-                    onClick = { onUpdateSettings { it.copy(useMph = true) } },
-                    modifier = Modifier.weight(1f),
-                )
-                SelectableChip(
-                    label = "°C",
-                    selected = !settings.useFahrenheit,
-                    onClick = { onUpdateSettings { it.copy(useFahrenheit = false) } },
-                    modifier = Modifier.weight(1f),
-                )
-                SelectableChip(
-                    label = "°F",
-                    selected = settings.useFahrenheit,
-                    onClick = { onUpdateSettings { it.copy(useFahrenheit = true) } },
-                    modifier = Modifier.weight(1f),
-                )
+                vehicles.forEach { vehicle ->
+                    val isSelected = vehicle.id == settings.activeVehicleId
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelected) NeonCyan else CockpitSurfaceElevated)
+                            .border(
+                                1.dp,
+                                if (isSelected) NeonCyan else CockpitBorder,
+                                RoundedCornerShape(10.dp),
+                            )
+                            .clickable { onSelectVehicle(vehicle.id) }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DirectionsCar,
+                            contentDescription = null,
+                            tint = if (isSelected) CockpitBackground else TextSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = vehicle.name,
+                            color = if (isSelected) CockpitBackground else TextPrimary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(CockpitSurfaceElevated)
+                        .border(1.dp, NeonCyan.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .clickable(onClick = onCreateVehicle)
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Ajouter un véhicule",
+                        tint = NeonCyan,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = "Ajouter",
+                        color = NeonCyan,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
 
-            // Engine profile for Speed-Density consumption (vehicles without MAF sensor)
-            SettingsSectionLabel("PROFIL MOTEUR (CONSO INSTANTANÉE SANS MAF)")
+            // Active vehicle details & rename
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(CockpitSurfaceElevated)
+                    .border(1.dp, CockpitBorder, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = { value ->
+                            nameDraft = value
+                            if (value.isNotBlank()) {
+                                onRenameActiveVehicle(value)
+                            }
+                        },
+                        label = { Text("Nom du véhicule", fontSize = 11.sp) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NeonCyan,
+                            unfocusedBorderColor = CockpitBorder,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedLabelColor = NeonCyan,
+                            unfocusedLabelColor = TextMuted,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (vehicles.size > 1) {
+                        IconButton(onClick = { onDeleteVehicle(settings.activeVehicleId) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Supprimer ce profil",
+                                tint = NeonCrimson,
+                            )
+                        }
+                    }
+                }
+
+                val vinLine = when {
+                    settings.activeVehicleVin != null && settings.activeVehicleManufacturer != null ->
+                        "VIN : ${settings.activeVehicleVin} · ${settings.activeVehicleManufacturer}"
+                    settings.activeVehicleVin != null ->
+                        "VIN : ${settings.activeVehicleVin}"
+                    else ->
+                        "VIN non associé — sera détecté automatiquement à la connexion (0902)."
+                }
+                Text(
+                    text = vinLine,
+                    color = if (settings.activeVehicleVin != null) NeonEmerald else TextMuted,
+                    fontSize = 11.5.sp,
+                )
+
+                // Live detected sensors summary when connected
+                if (telemetry.supportedPids.isNotEmpty() || telemetry.consumptionSource.isNotBlank()) {
+                    val throttleInfo = telemetry.activeThrottlePid ?: "Non supporté"
+                    val consoInfo = telemetry.consumptionSource.ifBlank { "--" }
+                    Text(
+                        text = "Capteurs : ${telemetry.supportedPids.size} PIDs · Papillon $throttleInfo · Conso $consoInfo",
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
+
+            // Engine profile for active vehicle (Speed-Density consumption)
+            SettingsSectionLabel("MOTORISATION DE « ${settings.activeVehicleName.uppercase()} »")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -133,7 +265,7 @@ fun SettingsSheet(
                 }
             }
 
-            // Virtual Fuel Tank for vehicles without OBD PID 012F (e.g. Renault / Nissan)
+            // Virtual Fuel Tank for active vehicle
             SettingsSectionLabel("JAUGE CARBURANT VIRTUELLE (SANS PID 012F)")
             Column(
                 modifier = Modifier
@@ -149,7 +281,7 @@ fun SettingsSheet(
                     val pct = ((currentVirt / settings.tankCapacityLiters) * 100f).roundToInt().coerceIn(0, 100)
                     String.format(Locale.US, "Estimé : %d %% (%.1f / %.0f L)", pct, currentVirt, settings.tankCapacityLiters)
                 } else {
-                    "Pour les véhicules dont le calculateur ne transmet pas le niveau carburant (ex. Renault Twingo 2, Nissan Note 2) : indiquez votre plein ici."
+                    "Indépendant par véhicule : indiquez votre plein si le calculateur ne transmet pas le PID 012F (ex. Renault / Nissan)."
                 }
                 Text(
                     text = statusText,
@@ -158,7 +290,6 @@ fun SettingsSheet(
                     lineHeight = 16.sp,
                 )
 
-                // Tank capacity presets
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -178,7 +309,6 @@ fun SettingsSheet(
                     }
                 }
 
-                // Quick fill presets
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -227,7 +357,7 @@ fun SettingsSheet(
                 }
             }
 
-            // Tachometer scale
+            // Tachometer scale (per vehicle)
             SettingsSectionLabel("ÉCHELLE COMPTE-TOURS (TR/MIN)")
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -252,7 +382,7 @@ fun SettingsSheet(
                 }
             }
 
-            // Speedometer scale
+            // Speedometer scale (per vehicle)
             SettingsSectionLabel("ÉCHELLE VITESSE MAX (KM/H)")
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -268,7 +398,39 @@ fun SettingsSheet(
                 }
             }
 
-            // Behavior switches
+            // Global Units
+            SettingsSectionLabel("UNITÉS GLOBALES")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SelectableChip(
+                    label = "km/h",
+                    selected = !settings.useMph,
+                    onClick = { onUpdateSettings { it.copy(useMph = false) } },
+                    modifier = Modifier.weight(1f),
+                )
+                SelectableChip(
+                    label = "mph",
+                    selected = settings.useMph,
+                    onClick = { onUpdateSettings { it.copy(useMph = true) } },
+                    modifier = Modifier.weight(1f),
+                )
+                SelectableChip(
+                    label = "°C",
+                    selected = !settings.useFahrenheit,
+                    onClick = { onUpdateSettings { it.copy(useFahrenheit = false) } },
+                    modifier = Modifier.weight(1f),
+                )
+                SelectableChip(
+                    label = "°F",
+                    selected = settings.useFahrenheit,
+                    onClick = { onUpdateSettings { it.copy(useFahrenheit = true) } },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            // Global Behavior switches
             SettingsSectionLabel("CONDUITE & CONNEXION")
             SettingsSwitchRow(
                 title = "Garder l'écran allumé",

@@ -187,6 +187,75 @@ object ObdParser {
     }
 
     /**
+     * Mode 09 PID 02: Parses a 17-character Vehicle Identification Number (VIN) from either:
+     * - ISO 15765-4 CAN ISO-TP multi-frame responses (e.g., "014\r0:490201...\r1:...\r2:...")
+     * - KWP2000 / ISO 9141-2 multi-line responses ("49 02 01 00 00 00 XX\r49 02 02 ...")
+     */
+    fun parseVin(raw: String): String? {
+        if (isErrorResponse(raw)) return null
+        val lines = raw
+            .uppercase()
+            .replace("SEARCHING...", "")
+            .replace(">", "")
+            .split('\r', '\n')
+            .map { it.replace(" ", "").trim() }
+            .filter { it.isNotEmpty() }
+
+        if (lines.isEmpty()) return null
+
+        // Case 1: KWP2000 / ISO 9141-2 (multiple lines each starting with or containing 4902 + frame index)
+        val kwpLines = lines.mapNotNull { line ->
+            val idx = line.indexOf("4902")
+            if (idx >= 0 && line.length >= idx + 8) line.substring(idx + 6) else null
+        }
+        if (kwpLines.size >= 4) {
+            val vin = hexToVinString(kwpLines.joinToString(""))
+            if (vin != null) return vin
+        }
+
+        // Case 2: CAN ISO-TP (optional length line like "014", then "0:490201...", "1:...", "2:...")
+        val canHex = buildString {
+            for (line in lines) {
+                // Skip pure ISO-TP total-length line (3 hex digits such as "014")
+                if (line.length == 3 && line.all { it.isDigit() || it in 'A'..'F' }) continue
+                val colonIdx = line.indexOf(':')
+                val content = if (colonIdx in 1..2) line.substring(colonIdx + 1) else line
+                append(content)
+            }
+        }
+
+        val headerIdx = canHex.indexOf("4902")
+        if (headerIdx < 0) return null
+
+        var payload = canHex.substring(headerIdx + 4)
+        // Skip the message-count byte (commonly "01") right after 4902
+        if (payload.startsWith("01") && payload.length >= 36) {
+            payload = payload.substring(2)
+        }
+        return hexToVinString(payload)
+    }
+
+    private fun hexToVinString(hex: String): String? {
+        val sb = StringBuilder()
+        var i = 0
+        while (i + 2 <= hex.length) {
+            val byteVal = hex.substring(i, i + 2).toIntOrNull(16)
+            i += 2
+            if (byteVal == null || byteVal == 0) continue
+            val ch = byteVal.toChar()
+            if (ch in '0'..'9' || ch in 'A'..'Z') {
+                sb.append(ch)
+                if (sb.length == 17) break
+            }
+        }
+        val candidate = sb.toString()
+        if (candidate.length != 17) return null
+        // Reject placeholder / blank VINs (all zeros or single repeated char)
+        if (candidate.toSet().size <= 1) return null
+        return candidate
+    }
+
+    /**
      * Mode 03: Stored Diagnostic Trouble Codes (DTCs).
      * Response format: 43 [count on CAN optional or direct 2-byte pairs] A1 B1 A2 B2 ...
      */

@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
             val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
             val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val vehicles by viewModel.vehicles.collectAsStateWithLifecycle()
             val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
             val dtcState by viewModel.dtcState.collectAsStateWithLifecycle()
 
@@ -141,8 +142,14 @@ class MainActivity : ComponentActivity() {
                 if (showSettingsSheet) {
                     SettingsSheet(
                         settings = settings,
+                        vehicles = vehicles,
+                        telemetry = telemetry,
                         onDismiss = { showSettingsSheet = false },
                         onUpdateSettings = { viewModel.updateSettings(it) },
+                        onSelectVehicle = { viewModel.selectVehicle(it) },
+                        onCreateVehicle = { viewModel.createNewVehicle() },
+                        onRenameActiveVehicle = { viewModel.renameActiveVehicle(it) },
+                        onDeleteVehicle = { viewModel.deleteVehicle(it) },
                     )
                 }
             }

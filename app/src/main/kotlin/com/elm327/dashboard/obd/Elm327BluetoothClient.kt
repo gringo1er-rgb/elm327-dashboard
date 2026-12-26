@@ -29,12 +29,13 @@ import java.util.UUID
 
 /**
  * Bluetooth Classic SPP (RFCOMM) client for ELM327 v1.5 / v2.1 OBD-II adapters.
- * Supports automatic PID discovery (0100/0120/0140), multi-PID throttle/pedal fallbacks
- * (Renault, Nissan, PSA, etc.), and Speed-Density fuel consumption when MAF is absent.
+ * Supports offline VIN detection (Mode 09 PID 02), automatic PID discovery (0100/0120/0140),
+ * multi-PID throttle/pedal fallbacks, and Speed-Density fuel consumption when MAF is absent.
  */
 class Elm327BluetoothClient(
     private val context: Context,
     private val settingsProvider: () -> DashboardSettings = { DashboardSettings() },
+    private val onVinDetected: (String) -> Unit = {},
     private val onFuelConsumed: (Double) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -54,6 +55,7 @@ class Elm327BluetoothClient(
     private val unsupportedPidMisses = mutableMapOf<String, Int>()
     private val disabledPids = mutableSetOf<String>()
     private val supportedPids = mutableSetOf<String>()
+    private var detectedVin: String? = null
 
     private data class ThrottleCandidate(val cmd: String, val pidHex: String, val label: String)
 
@@ -130,6 +132,7 @@ class Elm327BluetoothClient(
             disabledPids.clear()
             supportedPids.clear()
             activeThrottleCandidate = null
+            detectedVin = null
             _telemetry.value = ObdTelemetry()
             _connectionState.value = ConnectionState.Connecting(resolvedName)
 
@@ -146,8 +149,20 @@ class Elm327BluetoothClient(
                 outputStream = btSocket.outputStream
 
                 val protocol = initializeElm327(resolvedName)
+                detectedVin?.let { onVinDetected(it) }
+
                 _connectionState.value = ConnectionState.Connected(resolvedName, protocol)
-                _telemetry.update { it.copy(protocolName = protocol, lastUpdatedMs = System.currentTimeMillis()) }
+                _telemetry.update {
+                    it.copy(
+                        protocolName = protocol,
+                        detectedVin = detectedVin,
+                        supportedPids = supportedPids.toSet(),
+                        activeThrottlePid = activeThrottleCandidate?.cmd,
+                        throttleLabel = activeThrottleCandidate?.label ?: "Papillon",
+                        throttleSupported = activeThrottleCandidate != null,
+                        lastUpdatedMs = System.currentTimeMillis(),
+                    )
+                }
 
                 runPollingLoop()
             } catch (e: CancellationException) {
@@ -259,6 +274,11 @@ class Elm327BluetoothClient(
             supportedPids.addAll(ObdParser.parseSupportedPids(raw40, "40"))
         }
 
+        // Offline vehicle identification via Mode 09 PID 02 (VIN)
+        _connectionState.value = ConnectionState.Initializing(deviceName, "Identification du véhicule (VIN)…")
+        val rawVin = sendCommandLocked("0902", timeoutMs = 3000L)
+        detectedVin = ObdParser.parseVin(rawVin)
+
         // Probe the best working throttle/accelerator PID right away (handles Twingo 2, Note 2, diesels, etc.)
         activeThrottleCandidate = probeBestThrottleCandidateLocked()
 
@@ -267,7 +287,6 @@ class Elm327BluetoothClient(
     }
 
     private suspend fun probeBestThrottleCandidateLocked(): ThrottleCandidate? {
-        // Prioritize candidates advertised in the ECU bitmask, then try remaining fallbacks.
         val ordered = if (supportedPids.isNotEmpty()) {
             throttleCandidates.sortedByDescending { it.cmd in supportedPids }
         } else {
@@ -284,8 +303,6 @@ class Elm327BluetoothClient(
 
     private fun isPidWorthQuerying(cmd: String): Boolean {
         if (cmd in disabledPids) return false
-        // If we successfully read the ECU's supported-PID bitmasks, skip unsupported optional PIDs
-        // immediately so polling stays blazing fast.
         if (supportedPids.isNotEmpty() && cmd !in supportedPids) {
             return false
         }
@@ -404,7 +421,7 @@ class Elm327BluetoothClient(
                     prev.averageConsumptionL100
                 }
 
-                // Prefer real ECU fuel level (012F); otherwise use persisted virtual tank if configured.
+                // Prefer real ECU fuel level (012F); otherwise use active vehicle's persisted virtual tank.
                 val hasRealFuel = ecuFuel != null || (prev.fuelLevelPercent != null && !prev.fuelLevelIsEstimated)
                 val resolvedFuelPercent: Float?
                 val resolvedFuelEstimated: Boolean
@@ -429,6 +446,8 @@ class Elm327BluetoothClient(
                     engineLoadPercent = newLoad,
                     throttlePercent = throttle ?: prev.throttlePercent,
                     throttleLabel = activeThrottleCandidate?.label ?: prev.throttleLabel,
+                    activeThrottlePid = activeThrottleCandidate?.cmd,
+                    throttleSupported = activeThrottleCandidate != null,
                     intakeAirTempC = newIat,
                     intakeManifoldKpa = newMap,
                     fuelLevelPercent = resolvedFuelPercent,
@@ -471,7 +490,6 @@ class Elm327BluetoothClient(
         val raw = ioMutex.withLock { sendCommandLocked(pid, timeoutMs = 1200L) }
         val parsed = parser(raw)
         if (parsed == null) {
-            // Never disable RPM or Speed; disable secondary PIDs after 4 consecutive misses.
             if (pid != "010C" && pid != "010D") {
                 val misses = (unsupportedPidMisses[pid] ?: 0) + 1
                 unsupportedPidMisses[pid] = misses
@@ -494,7 +512,6 @@ class Elm327BluetoothClient(
         val out = outputStream ?: throw IOException("Flux de sortie fermé")
         val input = inputStream ?: throw IOException("Flux d'entrée fermé")
 
-        // Drain stale bytes if any are sitting in the buffer
         while (input.available() > 0) {
             input.read()
         }

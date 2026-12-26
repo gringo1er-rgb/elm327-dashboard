@@ -120,6 +120,7 @@ fun DashboardScreen(
     val tempUnit = if (settings.useFahrenheit) "°F" else "°C"
 
     val metricCards = buildMetricCards(
+        connectionState = connectionState,
         telemetry = telemetry,
         settings = settings,
         tempUnit = tempUnit,
@@ -141,6 +142,7 @@ fun DashboardScreen(
             DashboardTopBar(
                 connectionState = connectionState,
                 telemetry = telemetry,
+                activeVehicleName = settings.activeVehicleName,
                 onOpenBluetoothPicker = onOpenBluetoothPicker,
                 onToggleDemoMode = onToggleDemoMode,
                 onOpenDtcDialog = onOpenDtcDialog,
@@ -195,6 +197,7 @@ fun DashboardScreen(
 private fun DashboardTopBar(
     connectionState: ConnectionState,
     telemetry: ObdTelemetry,
+    activeVehicleName: String,
     onOpenBluetoothPicker: () -> Unit,
     onToggleDemoMode: () -> Unit,
     onOpenDtcDialog: () -> Unit,
@@ -209,7 +212,7 @@ private fun DashboardTopBar(
     }
 
     val statusText = when (connectionState) {
-        is ConnectionState.Connected -> connectionState.deviceName
+        is ConnectionState.Connected -> activeVehicleName.ifBlank { connectionState.deviceName }
         is ConnectionState.DemoMode -> "Mode Démo"
         is ConnectionState.Connecting -> "Connexion…"
         is ConnectionState.Initializing -> connectionState.step
@@ -795,11 +798,15 @@ private fun CompactConnectionBanner(
 }
 
 private fun buildMetricCards(
+    connectionState: ConnectionState,
     telemetry: ObdTelemetry,
     settings: DashboardSettings,
     tempUnit: String,
     onOpenSettings: () -> Unit,
 ): List<MetricCardSpec> {
+    val isLiveConnected = connectionState is ConnectionState.Connected
+    val hasPidCatalog = isLiveConnected && telemetry.supportedPids.isNotEmpty()
+
     val coolantC = telemetry.coolantTempC
     val coolantSeverity = when {
         coolantC == null -> MetricSeverity.NORMAL
@@ -867,30 +874,48 @@ private fun buildMetricCards(
             progress = voltage?.let { ((it - 10.5f) / 4.5f).coerceIn(0f, 1f) },
             severity = voltageSeverity,
         ),
-        MetricCardSpec(
-            label = "Charge Moteur",
-            value = telemetry.engineLoadPercent?.roundToInt()?.toString() ?: "--",
-            unit = "%",
-            icon = Icons.Rounded.Speed,
-            accent = NeonBlue,
-            progress = telemetry.engineLoadPercent?.let { it / 100f },
-        ),
-        MetricCardSpec(
-            label = telemetry.throttleLabel,
-            value = telemetry.throttlePercent?.roundToInt()?.toString() ?: "--",
-            unit = "%",
-            icon = Icons.Rounded.Tune,
-            accent = NeonCyan,
-            progress = telemetry.throttlePercent?.let { it / 100f },
-        ),
-        MetricCardSpec(
-            label = "Turbo / MAP",
-            value = boostText,
-            unit = "bar",
-            icon = Icons.Rounded.Compress,
-            accent = NeonViolet,
-            progress = telemetry.intakeManifoldKpa?.let { ((it - 25f) / 200f).coerceIn(0f, 1f) },
-        ),
+    )
+
+    if (!hasPidCatalog || "0104" in telemetry.supportedPids || telemetry.engineLoadPercent != null) {
+        list.add(
+            MetricCardSpec(
+                label = "Charge Moteur",
+                value = telemetry.engineLoadPercent?.roundToInt()?.toString() ?: "--",
+                unit = "%",
+                icon = Icons.Rounded.Speed,
+                accent = NeonBlue,
+                progress = telemetry.engineLoadPercent?.let { it / 100f },
+            )
+        )
+    }
+
+    if (!isLiveConnected || telemetry.throttleSupported || telemetry.throttlePercent != null) {
+        list.add(
+            MetricCardSpec(
+                label = telemetry.throttleLabel,
+                value = telemetry.throttlePercent?.roundToInt()?.toString() ?: "--",
+                unit = "%",
+                icon = Icons.Rounded.Tune,
+                accent = NeonCyan,
+                progress = telemetry.throttlePercent?.let { it / 100f },
+            )
+        )
+    }
+
+    if (!hasPidCatalog || "010B" in telemetry.supportedPids || telemetry.intakeManifoldKpa != null) {
+        list.add(
+            MetricCardSpec(
+                label = "Turbo / MAP",
+                value = boostText,
+                unit = "bar",
+                icon = Icons.Rounded.Compress,
+                accent = NeonViolet,
+                progress = telemetry.intakeManifoldKpa?.let { ((it - 25f) / 200f).coerceIn(0f, 1f) },
+            )
+        )
+    }
+
+    list.add(
         MetricCardSpec(
             label = fuelLabel,
             value = fuel?.roundToInt()?.toString() ?: "Régler",
@@ -900,22 +925,30 @@ private fun buildMetricCards(
             progress = fuel?.let { it / 100f },
             severity = fuelSeverity,
             onClick = if (fuel == null || telemetry.fuelLevelIsEstimated) onOpenSettings else null,
-        ),
+        )
+    )
+
+    list.add(
         MetricCardSpec(
             label = "Conso Inst.",
             value = consoValue,
             unit = consoUnit,
             icon = Icons.Rounded.WaterDrop,
             accent = NeonEmerald,
-        ),
-        MetricCardSpec(
-            label = "Air Admission",
-            value = telemetry.intakeAirTempC?.let { ObdParser.formatTemp(it, settings.useFahrenheit).toString() } ?: "--",
-            unit = tempUnit,
-            icon = Icons.Rounded.Air,
-            accent = NeonCyan,
-        ),
+        )
     )
+
+    if (!hasPidCatalog || "010F" in telemetry.supportedPids || telemetry.intakeAirTempC != null) {
+        list.add(
+            MetricCardSpec(
+                label = "Air Admission",
+                value = telemetry.intakeAirTempC?.let { ObdParser.formatTemp(it, settings.useFahrenheit).toString() } ?: "--",
+                unit = tempUnit,
+                icon = Icons.Rounded.Air,
+                accent = NeonCyan,
+            )
+        )
+    }
 
     telemetry.averageConsumptionL100?.let { avgL100 ->
         list.add(

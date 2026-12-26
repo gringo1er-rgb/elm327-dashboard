@@ -171,6 +171,42 @@ class ObdParserTest {
     }
 
     @Test
+    fun parseVin_decodesCanIsoTpAndKwp2000Offline() {
+        // CAN ISO-TP multi-frame: "SJNFAAE12U0123456" (Nissan Note 2)
+        // ASCII hex: S=53 J=4A N=4E F=46 A=41 A=41 E=45 1=31 2=32 U=55 0=30 1=31 2=32 3=33 4=34 5=35 6=36
+        val canRaw = """
+            014
+            0:490201534A4E
+            1:46414145313255
+            2:30313233343536
+            >
+        """.trimIndent()
+        val nissanVin = ObdParser.parseVin(canRaw)
+        assertEquals("SJNFAAE12U0123456", nissanVin)
+        val nissanDecoded = VinDecoder.decode(nissanVin!!)
+        assertEquals("Nissan", nissanDecoded.manufacturer)
+        assertEquals("Nissan (3456)", nissanDecoded.suggestedName)
+
+        // KWP2000 / ISO 9141-2 multi-line: "VF1CN040541234567" (Renault Twingo 2)
+        // ASCII hex: V=56 F=46 1=31 C=43 N=4E 0=30 4=34 0=30 5=35 4=34 1=31 2=32 3=33 4=34 5=35 6=36 7=37
+        val kwpRaw = """
+            49 02 01 00 00 00 56
+            49 02 02 46 31 43 4E
+            49 02 03 30 34 30 35
+            49 02 04 34 31 32 33
+            49 02 05 34 35 36 37
+            >
+        """.trimIndent()
+        val renaultVin = ObdParser.parseVin(kwpRaw)
+        assertEquals("VF1CN040541234567", renaultVin)
+        val renaultDecoded = VinDecoder.decode(renaultVin!!)
+        assertEquals("Renault", renaultDecoded.manufacturer)
+        assertEquals("Renault (4567)", renaultDecoded.suggestedName)
+
+        assertNull(ObdParser.parseVin("NO DATA"))
+    }
+
+    @Test
     fun unitConversions() {
         assertEquals(100, ObdParser.formatSpeed(100, useMph = false))
         assertEquals(62, ObdParser.formatSpeed(100, useMph = true))

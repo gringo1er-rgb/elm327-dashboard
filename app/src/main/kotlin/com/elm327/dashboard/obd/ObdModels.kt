@@ -1,5 +1,7 @@
 package com.elm327.dashboard.obd
 
+import java.util.UUID
+
 enum class FuelType(
     val label: String,
     val stoichiometricAfr: Float,
@@ -10,6 +12,21 @@ enum class FuelType(
     E85(label = "E85", stoichiometricAfr = 9.8f, densityGramsPerLiter = 785f),
 }
 
+data class VehicleProfile(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String = "Mon véhicule",
+    val vin: String? = null,
+    val manufacturer: String? = null,
+    val engineDisplacementLiters: Float = 1.2f,
+    val fuelType: FuelType = FuelType.PETROL,
+    val volumetricEfficiencyPercent: Int = 80,
+    val maxRpm: Int = 8000,
+    val redlineRpm: Int = 6500,
+    val maxSpeedKmh: Int = 260,
+    val tankCapacityLiters: Float = 42f,
+    val virtualFuelRemainingLiters: Float? = null,
+)
+
 data class ObdTelemetry(
     val rpm: Int = 0,
     val speedKmh: Int = 0,
@@ -17,6 +34,7 @@ data class ObdTelemetry(
     val engineLoadPercent: Float? = null,
     val throttlePercent: Float? = null,
     val throttleLabel: String = "Papillon",
+    val activeThrottlePid: String? = null,
     val intakeAirTempC: Int? = null,
     val intakeManifoldKpa: Int? = null,
     val fuelLevelPercent: Float? = null,
@@ -30,6 +48,9 @@ data class ObdTelemetry(
     val averageConsumptionL100: Float? = null,
     val tripFuelLiters: Double = 0.0,
     val consumptionSource: String = "",
+    val detectedVin: String? = null,
+    val supportedPids: Set<String> = emptySet(),
+    val throttleSupported: Boolean = true,
     val dtcCount: Int = 0,
     val milOn: Boolean = false,
     val dtcCodes: List<DtcInfo> = emptyList(),
@@ -83,7 +104,11 @@ data class DashboardSettings(
     val autoReconnect: Boolean = false,
     val lastDeviceAddress: String? = null,
     val lastDeviceName: String? = null,
-    // Vehicle profile used for Speed-Density consumption & virtual fuel gauge (when ECU lacks MAF / 012F)
+    // Active vehicle profile values (synced automatically with the selected / VIN-matched VehicleProfile)
+    val activeVehicleId: String = "default",
+    val activeVehicleName: String = "Mon véhicule",
+    val activeVehicleVin: String? = null,
+    val activeVehicleManufacturer: String? = null,
     val engineDisplacementLiters: Float = 1.2f,
     val fuelType: FuelType = FuelType.PETROL,
     val volumetricEfficiencyPercent: Int = 80,

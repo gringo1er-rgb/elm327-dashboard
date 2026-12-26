@@ -25,7 +25,7 @@
 
 ## Téléchargement
 
-Téléchargez la dernière version de l'APK directement depuis les [**Releases GitHub**](https://github.com/gringo1er-rgb/elm327-dashboard/releases/latest) (`ELM327Dash-1.1.0.apk`).
+Téléchargez la dernière version de l'APK directement depuis les [**Releases GitHub**](https://github.com/gringo1er-rgb/elm327-dashboard/releases/latest) (`ELM327Dash-1.2.0.apk`).
 
 ---
 
@@ -51,6 +51,9 @@ Téléchargez la dernière version de l'APK directement depuis les [**Releases G
   - Rapport de boîte estimé, distance parcourue, vitesse max, régime max et durée du trajet
 - **Diagnostic OBD-II (Codes défauts DTC)** :
   - Lecture des codes défauts enregistrés (`Mode 03`) avec descriptions en français (`P0171`, `P0300`, `P0420`, etc.) et effacement sécurisé avec confirmation (`Mode 04`).
+- **Multi-véhicules 100 % hors-ligne par VIN (`0902`)** :
+  - Lecture automatique du numéro de série (VIN) en Bluetooth (CAN ISO-TP et KWP2000/ISO 9141), décodage hors-ligne de la marque et bascule automatique sur le profil sauvegardé du véhicule (nom personnalisé, motorisation Essence/Diesel/E85, cylindrée, zone rouge, capacité réservoir et jauge virtuelle indépendante).
+  - Masquage automatique des capteurs non supportés par le véhicule scanné.
 - **Mode Démo intégré** :
   - Simulateur de conduite réaliste (accélérations, passages de rapports, croisière, freinage) permettant de tester et présenter l'application sans véhicule.
 
@@ -80,6 +83,7 @@ Téléchargez la dernière version de l'APK directement depuis les [**Releases G
 | Température d'huile moteur | `015C` | `°C` ou `°F` |
 | Tension batterie | `ATRV` (repli `0142`) | `V` |
 | Statut voyant moteur (MIL) & nombre DTC | `0101` | Compteur |
+| Identification véhicule (VIN) | `0902` | 17 caractères (hors-ligne) |
 | Lecture / Effacement codes défauts | `03` / `04` | Codes `P`/`C`/`B`/`U` |
 
 ---
