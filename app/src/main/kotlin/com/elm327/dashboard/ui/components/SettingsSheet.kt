@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.elm327.dashboard.obd.DashboardSettings
 import com.elm327.dashboard.obd.FuelType
 import com.elm327.dashboard.obd.ObdTelemetry
+import com.elm327.dashboard.obd.TelemetryDisplayStyle
 import com.elm327.dashboard.obd.VehicleProfile
 import com.elm327.dashboard.ui.theme.CockpitBackground
 import com.elm327.dashboard.ui.theme.CockpitBorder
@@ -396,6 +397,30 @@ fun SettingsSheet(
                         modifier = Modifier.weight(1f),
                     )
                 }
+            }
+
+            // Telemetry display mode (Cards vs Mini Analog Gauges)
+            SettingsSectionLabel("AFFICHAGE DES VALEURS SECONDAIRES")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SelectableChip(
+                    label = "Cartes numériques",
+                    selected = settings.telemetryDisplayStyle == TelemetryDisplayStyle.CARDS,
+                    onClick = {
+                        onUpdateSettings { it.copy(telemetryDisplayStyle = TelemetryDisplayStyle.CARDS) }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                SelectableChip(
+                    label = "Petits compteurs",
+                    selected = settings.telemetryDisplayStyle == TelemetryDisplayStyle.MINI_GAUGES,
+                    onClick = {
+                        onUpdateSettings { it.copy(telemetryDisplayStyle = TelemetryDisplayStyle.MINI_GAUGES) }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
             }
 
             // Global Units

@@ -2,6 +2,11 @@ package com.elm327.dashboard.obd
 
 import java.util.UUID
 
+enum class TelemetryDisplayStyle(val label: String) {
+    CARDS("Cartes"),
+    MINI_GAUGES("Compteurs"),
+}
+
 enum class FuelType(
     val label: String,
     val stoichiometricAfr: Float,
@@ -97,6 +102,7 @@ data class BluetoothDeviceInfo(
 data class DashboardSettings(
     val useMph: Boolean = false,
     val useFahrenheit: Boolean = false,
+    val telemetryDisplayStyle: TelemetryDisplayStyle = TelemetryDisplayStyle.CARDS,
     val maxRpm: Int = 8000,
     val redlineRpm: Int = 6500,
     val maxSpeedKmh: Int = 260,

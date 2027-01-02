@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.DeviceThermostat
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
@@ -63,9 +64,12 @@ import com.elm327.dashboard.obd.ConnectionState
 import com.elm327.dashboard.obd.DashboardSettings
 import com.elm327.dashboard.obd.ObdParser
 import com.elm327.dashboard.obd.ObdTelemetry
+import com.elm327.dashboard.obd.TelemetryDisplayStyle
 import com.elm327.dashboard.ui.components.AnalogGauge
 import com.elm327.dashboard.ui.components.GearIndicatorBadge
 import com.elm327.dashboard.ui.components.MetricSeverity
+import com.elm327.dashboard.ui.components.MiniAnalogGauge
+import com.elm327.dashboard.ui.components.MiniGaugeMode
 import com.elm327.dashboard.ui.components.ShiftLightBar
 import com.elm327.dashboard.ui.components.TelemetryMetricCard
 import com.elm327.dashboard.ui.components.TripSummaryCard
@@ -95,6 +99,19 @@ private data class MetricCardSpec(
     val progress: Float? = null,
     val severity: MetricSeverity = MetricSeverity.NORMAL,
     val onClick: (() -> Unit)? = null,
+    // Auxiliary miniature analog gauge configuration
+    val rawValue: Float? = null,
+    val minValue: Float = 0f,
+    val maxValue: Float = 100f,
+    val gaugeMode: MiniGaugeMode = MiniGaugeMode.LEFT_TO_RIGHT,
+    val zeroValue: Float = 0f,
+    val negativeAccent: Color = accent,
+    val minLabel: String = "",
+    val midLabel: String = "",
+    val maxLabel: String = "",
+    val lowDangerMax: Float? = null,
+    val highWarningMin: Float? = null,
+    val highDangerMin: Float? = null,
 )
 
 @Composable
@@ -106,6 +123,7 @@ fun DashboardScreen(
     onToggleDemoMode: () -> Unit,
     onOpenDtcDialog: () -> Unit,
     onOpenSettings: () -> Unit,
+    onToggleTelemetryStyle: () -> Unit,
     onResetTrip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -170,6 +188,7 @@ fun DashboardScreen(
                         metricCards = metricCards,
                         onOpenBluetoothPicker = onOpenBluetoothPicker,
                         onToggleDemoMode = onToggleDemoMode,
+                        onToggleTelemetryStyle = onToggleTelemetryStyle,
                         onResetTrip = onResetTrip,
                     )
                 } else {
@@ -185,6 +204,7 @@ fun DashboardScreen(
                         metricCards = metricCards,
                         onOpenBluetoothPicker = onOpenBluetoothPicker,
                         onToggleDemoMode = onToggleDemoMode,
+                        onToggleTelemetryStyle = onToggleTelemetryStyle,
                         onResetTrip = onResetTrip,
                     )
                 }
@@ -382,6 +402,7 @@ private fun LandscapeCockpitLayout(
     metricCards: List<MetricCardSpec>,
     onOpenBluetoothPicker: () -> Unit,
     onToggleDemoMode: () -> Unit,
+    onToggleTelemetryStyle: () -> Unit,
     onResetTrip: () -> Unit,
 ) {
     Row(
@@ -461,9 +482,29 @@ private fun LandscapeCockpitLayout(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "TÉLÉMÉTRIE",
+                    color = TextMuted,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                )
+                TelemetryStyleTogglePill(
+                    style = settings.telemetryDisplayStyle,
+                    onToggle = onToggleTelemetryStyle,
+                    compact = true,
+                )
+            }
+
             MetricGrid(
                 cards = metricCards,
                 columns = 2,
+                style = settings.telemetryDisplayStyle,
                 compact = true,
             )
         }
@@ -508,9 +549,17 @@ private fun PortraitCockpitLayout(
     metricCards: List<MetricCardSpec>,
     onOpenBluetoothPicker: () -> Unit,
     onToggleDemoMode: () -> Unit,
+    onToggleTelemetryStyle: () -> Unit,
     onResetTrip: () -> Unit,
 ) {
-    val gridColumns = if (availableWidth >= 560.dp) 3 else 2
+    val gridColumns = when (settings.telemetryDisplayStyle) {
+        TelemetryDisplayStyle.CARDS -> if (availableWidth >= 560.dp) 3 else 2
+        TelemetryDisplayStyle.MINI_GAUGES -> when {
+            availableWidth >= 600.dp -> 4
+            availableWidth >= 360.dp -> 3
+            else -> 2
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -631,19 +680,32 @@ private fun PortraitCockpitLayout(
             onResetTrip = onResetTrip,
         )
 
-        // Section title
-        Text(
-            text = "TÉLÉMÉTRIE MOTEUR",
-            color = TextMuted,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.2.sp,
-            modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-        )
+        // Section title + quick display mode toggle (Cartes vs Petits compteurs)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "TÉLÉMÉTRIE MOTEUR",
+                color = TextMuted,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp,
+            )
+            TelemetryStyleTogglePill(
+                style = settings.telemetryDisplayStyle,
+                onToggle = onToggleTelemetryStyle,
+                compact = false,
+            )
+        }
 
         MetricGrid(
             cards = metricCards,
             columns = gridColumns,
+            style = settings.telemetryDisplayStyle,
             compact = false,
         )
 
@@ -652,31 +714,123 @@ private fun PortraitCockpitLayout(
 }
 
 @Composable
+private fun TelemetryStyleTogglePill(
+    style: TelemetryDisplayStyle,
+    onToggle: () -> Unit,
+    compact: Boolean,
+) {
+    val isGauges = style == TelemetryDisplayStyle.MINI_GAUGES
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(CockpitSurface)
+            .border(1.dp, CockpitBorder, RoundedCornerShape(10.dp))
+            .clickable(onClick = onToggle)
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        StyleSegment(
+            label = "Cartes",
+            icon = Icons.Rounded.GridView,
+            selected = !isGauges,
+            compact = compact,
+        )
+        StyleSegment(
+            label = "Compteurs",
+            icon = Icons.Rounded.Speed,
+            selected = isGauges,
+            compact = compact,
+        )
+    }
+}
+
+@Composable
+private fun StyleSegment(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    compact: Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) NeonCyan.copy(alpha = 0.20f) else Color.Transparent)
+            .padding(
+                horizontal = if (compact) 6.dp else 8.dp,
+                vertical = if (compact) 3.dp else 4.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) NeonCyan else TextMuted,
+            modifier = Modifier.size(if (compact) 12.dp else 13.dp),
+        )
+        Text(
+            text = label,
+            color = if (selected) NeonCyan else TextSecondary,
+            fontSize = if (compact) 9.5.sp else 10.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
 private fun MetricGrid(
     cards: List<MetricCardSpec>,
     columns: Int,
+    style: TelemetryDisplayStyle,
     compact: Boolean,
 ) {
     val rows = cards.chunked(columns)
-    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
+    val gap = if (compact) 6.dp else 8.dp
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
         for (rowItems in rows) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
                 for (item in rowItems) {
-                    TelemetryMetricCard(
-                        label = item.label,
-                        value = item.value,
-                        unit = item.unit,
-                        icon = item.icon,
-                        accentColor = item.accent,
-                        progress = item.progress,
-                        severity = item.severity,
-                        compact = compact,
-                        onClick = item.onClick,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (style == TelemetryDisplayStyle.MINI_GAUGES) {
+                        MiniAnalogGauge(
+                            label = item.label,
+                            rawValue = item.rawValue,
+                            displayValue = item.value,
+                            unit = item.unit,
+                            minValue = item.minValue,
+                            maxValue = item.maxValue,
+                            mode = item.gaugeMode,
+                            accentColor = item.accent,
+                            zeroValue = item.zeroValue,
+                            negativeAccentColor = item.negativeAccent,
+                            minLabel = item.minLabel,
+                            midLabel = item.midLabel,
+                            maxLabel = item.maxLabel,
+                            lowDangerMax = item.lowDangerMax,
+                            highWarningMin = item.highWarningMin,
+                            highDangerMin = item.highDangerMin,
+                            severity = item.severity,
+                            compact = compact,
+                            onClick = item.onClick,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        TelemetryMetricCard(
+                            label = item.label,
+                            value = item.value,
+                            unit = item.unit,
+                            icon = item.icon,
+                            accentColor = item.accent,
+                            progress = item.progress,
+                            severity = item.severity,
+                            compact = compact,
+                            onClick = item.onClick,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
                 repeat(columns - rowItems.size) {
                     Spacer(modifier = Modifier.weight(1f))
@@ -845,25 +999,68 @@ private fun buildMetricCards(
         String.format(Locale.US, "%s%.2f", sign, it)
     } ?: "--"
 
-    val (consoValue, consoUnit) = when {
+    val (consoValue, consoUnit, consoRaw, consoMax, consoMidLabel, consoMaxLabel, consoWarn, consoDanger) = when {
         telemetry.instantConsumptionL100 != null -> {
-            String.format(Locale.US, "%.1f", telemetry.instantConsumptionL100) to "L/100"
+            Octuple(
+                String.format(Locale.US, "%.1f", telemetry.instantConsumptionL100),
+                "L/100",
+                telemetry.instantConsumptionL100,
+                20f,
+                "10",
+                "20",
+                12f,
+                16f,
+            )
         }
         telemetry.instantFuelRateLPerHour != null -> {
-            String.format(Locale.US, "%.1f", telemetry.instantFuelRateLPerHour) to "L/h"
+            Octuple(
+                String.format(Locale.US, "%.1f", telemetry.instantFuelRateLPerHour),
+                "L/h",
+                telemetry.instantFuelRateLPerHour,
+                4f,
+                "2",
+                "4",
+                2.5f,
+                3.5f,
+            )
         }
-        else -> "--" to "L/100"
+        else -> Octuple("--", "L/100", null, 20f, "10", "20", 12f, 16f)
     }
+
+    val coolantDisplayVal = coolantC?.let { ObdParser.formatTemp(it, settings.useFahrenheit) }
+    val coolantMin = if (settings.useFahrenheit) 100f else 40f
+    val coolantMax = if (settings.useFahrenheit) 265f else 130f
+    val coolantMidLabel = if (settings.useFahrenheit) "185" else "85"
+    val coolantWarn = if (settings.useFahrenheit) 212f else 100f
+    val coolantDanger = if (settings.useFahrenheit) 226f else 108f
+
+    val intakeDisplayVal = telemetry.intakeAirTempC?.let { ObdParser.formatTemp(it, settings.useFahrenheit) }
+    val intakeMin = if (settings.useFahrenheit) -20f else -30f
+    val intakeZero = if (settings.useFahrenheit) 32f else 0f
+    val intakeMax = if (settings.useFahrenheit) 140f else 60f
+    val intakeMinLabel = if (settings.useFahrenheit) "-20" else "-30"
+    val intakeZeroLabel = if (settings.useFahrenheit) "32°" else "0°"
+    val intakeMaxLabel = if (settings.useFahrenheit) "+140" else "+60"
+    val intakeWarn = if (settings.useFahrenheit) 113f else 45f
 
     val list = mutableListOf(
         MetricCardSpec(
             label = "Temp. Moteur",
-            value = coolantC?.let { ObdParser.formatTemp(it, settings.useFahrenheit).toString() } ?: "--",
+            value = coolantDisplayVal?.toString() ?: "--",
             unit = tempUnit,
             icon = Icons.Rounded.DeviceThermostat,
             accent = coolantAccent,
             progress = coolantC?.let { ((it - 30f) / 95f).coerceIn(0f, 1f) },
             severity = coolantSeverity,
+            rawValue = coolantDisplayVal?.toFloat(),
+            minValue = coolantMin,
+            maxValue = coolantMax,
+            gaugeMode = MiniGaugeMode.LEFT_TO_RIGHT,
+            minLabel = coolantMin.roundToInt().toString(),
+            midLabel = coolantMidLabel,
+            maxLabel = coolantMax.roundToInt().toString(),
+            highWarningMin = coolantWarn,
+            highDangerMin = coolantDanger,
         ),
         MetricCardSpec(
             label = "Batterie",
@@ -873,6 +1070,17 @@ private fun buildMetricCards(
             accent = NeonEmerald,
             progress = voltage?.let { ((it - 10.5f) / 4.5f).coerceIn(0f, 1f) },
             severity = voltageSeverity,
+            rawValue = voltage,
+            minValue = 10.5f,
+            maxValue = 15.5f,
+            gaugeMode = MiniGaugeMode.CENTER_ZERO,
+            zeroValue = 13.0f,
+            negativeAccent = NeonAmber,
+            minLabel = "10.5",
+            midLabel = "13V",
+            maxLabel = "15.5",
+            lowDangerMax = 11.6f,
+            highDangerMin = 15.1f,
         ),
     )
 
@@ -885,6 +1093,14 @@ private fun buildMetricCards(
                 icon = Icons.Rounded.Speed,
                 accent = NeonBlue,
                 progress = telemetry.engineLoadPercent?.let { it / 100f },
+                rawValue = telemetry.engineLoadPercent,
+                minValue = 0f,
+                maxValue = 100f,
+                gaugeMode = MiniGaugeMode.LEFT_TO_RIGHT,
+                minLabel = "0",
+                midLabel = "50",
+                maxLabel = "100",
+                highWarningMin = 85f,
             )
         )
     }
@@ -898,6 +1114,13 @@ private fun buildMetricCards(
                 icon = Icons.Rounded.Tune,
                 accent = NeonCyan,
                 progress = telemetry.throttlePercent?.let { it / 100f },
+                rawValue = telemetry.throttlePercent,
+                minValue = 0f,
+                maxValue = 100f,
+                gaugeMode = MiniGaugeMode.LEFT_TO_RIGHT,
+                minLabel = "0",
+                midLabel = "50",
+                maxLabel = "100",
             )
         )
     }
@@ -911,6 +1134,17 @@ private fun buildMetricCards(
                 icon = Icons.Rounded.Compress,
                 accent = NeonViolet,
                 progress = telemetry.intakeManifoldKpa?.let { ((it - 25f) / 200f).coerceIn(0f, 1f) },
+                rawValue = boostBar,
+                minValue = -1.0f,
+                maxValue = 1.5f,
+                gaugeMode = MiniGaugeMode.CENTER_ZERO,
+                zeroValue = 0.0f,
+                negativeAccent = NeonCyan,
+                minLabel = "-1",
+                midLabel = "0",
+                maxLabel = "+1.5",
+                highWarningMin = 1.1f,
+                highDangerMin = 1.35f,
             )
         )
     }
@@ -925,6 +1159,14 @@ private fun buildMetricCards(
             progress = fuel?.let { it / 100f },
             severity = fuelSeverity,
             onClick = if (fuel == null || telemetry.fuelLevelIsEstimated) onOpenSettings else null,
+            rawValue = fuel,
+            minValue = 0f,
+            maxValue = 100f,
+            gaugeMode = MiniGaugeMode.LEFT_TO_RIGHT,
+            minLabel = "E",
+            midLabel = "½",
+            maxLabel = "F",
+            lowDangerMax = 15f,
         )
     )
 
@@ -935,6 +1177,15 @@ private fun buildMetricCards(
             unit = consoUnit,
             icon = Icons.Rounded.WaterDrop,
             accent = NeonEmerald,
+            rawValue = consoRaw,
+            minValue = 0f,
+            maxValue = consoMax,
+            gaugeMode = MiniGaugeMode.LEFT_TO_RIGHT,
+            minLabel = "0",
+            midLabel = consoMidLabel,
+            maxLabel = consoMaxLabel,
+            highWarningMin = consoWarn,
+            highDangerMin = consoDanger,
         )
     )
 
@@ -942,10 +1193,20 @@ private fun buildMetricCards(
         list.add(
             MetricCardSpec(
                 label = "Air Admission",
-                value = telemetry.intakeAirTempC?.let { ObdParser.formatTemp(it, settings.useFahrenheit).toString() } ?: "--",
+                value = intakeDisplayVal?.toString() ?: "--",
                 unit = tempUnit,
                 icon = Icons.Rounded.Air,
                 accent = NeonCyan,
+                rawValue = intakeDisplayVal?.toFloat(),
+                minValue = intakeMin,
+                maxValue = intakeMax,
+                gaugeMode = MiniGaugeMode.CENTER_ZERO,
+                zeroValue = intakeZero,
+                negativeAccent = NeonBlue,
+                minLabel = intakeMinLabel,
+                midLabel = intakeZeroLabel,
+                maxLabel = intakeMaxLabel,
+                highWarningMin = intakeWarn,
             )
         )
     }
@@ -958,20 +1219,40 @@ private fun buildMetricCards(
                 unit = "L/100",
                 icon = Icons.Rounded.WaterDrop,
                 accent = NeonCyan,
+                rawValue = avgL100,
+                minValue = 0f,
+                maxValue = 20f,
+                gaugeMode = MiniGaugeMode.LEFT_TO_RIGHT,
+                minLabel = "0",
+                midLabel = "10",
+                maxLabel = "20",
+                highWarningMin = 12f,
             )
         )
     }
 
     telemetry.oilTempC?.let { oilC ->
+        val oilDisplay = ObdParser.formatTemp(oilC, settings.useFahrenheit)
+        val oilMin = if (settings.useFahrenheit) 120f else 50f
+        val oilMax = if (settings.useFahrenheit) 300f else 150f
         list.add(
             MetricCardSpec(
                 label = "Temp. Huile",
-                value = ObdParser.formatTemp(oilC, settings.useFahrenheit).toString(),
+                value = oilDisplay.toString(),
                 unit = tempUnit,
                 icon = Icons.Rounded.DeviceThermostat,
                 accent = if (oilC > 125) NeonCrimson else NeonAmber,
                 progress = ((oilC - 40f) / 100f).coerceIn(0f, 1f),
                 severity = if (oilC > 125) MetricSeverity.CRITICAL else MetricSeverity.NORMAL,
+                rawValue = oilDisplay.toFloat(),
+                minValue = oilMin,
+                maxValue = oilMax,
+                gaugeMode = MiniGaugeMode.LEFT_TO_RIGHT,
+                minLabel = oilMin.roundToInt().toString(),
+                midLabel = if (settings.useFahrenheit) "210" else "100",
+                maxLabel = oilMax.roundToInt().toString(),
+                highWarningMin = if (settings.useFahrenheit) 240f else 115f,
+                highDangerMin = if (settings.useFahrenheit) 257f else 125f,
             )
         )
     }
@@ -984,12 +1265,30 @@ private fun buildMetricCards(
                 unit = "g/s",
                 icon = Icons.Rounded.Air,
                 accent = NeonBlue,
+                rawValue = maf,
+                minValue = 0f,
+                maxValue = 150f,
+                gaugeMode = MiniGaugeMode.LEFT_TO_RIGHT,
+                minLabel = "0",
+                midLabel = "75",
+                maxLabel = "150",
             )
         )
     }
 
     return list
 }
+
+private data class Octuple<A, B, C, D, E, F, G, H>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D,
+    val fifth: E,
+    val sixth: F,
+    val seventh: G,
+    val eighth: H,
+)
 
 private val PreviewTelemetry = ObdTelemetry(
     rpm = 4350,
@@ -1005,6 +1304,7 @@ private val PreviewTelemetry = ObdTelemetry(
     oilTempC = 98,
     estimatedGear = "4",
     instantConsumptionL100 = 7.4f,
+    averageConsumptionL100 = 6.2f,
     protocolName = "ISO 15765-4 CAN",
     pollingHz = 18f,
     tripDistanceKm = 24.7,
@@ -1025,6 +1325,31 @@ fun DashboardPortraitPreview() {
             onToggleDemoMode = {},
             onOpenDtcDialog = {},
             onOpenSettings = {},
+            onToggleTelemetryStyle = {},
+            onResetTrip = {},
+        )
+    }
+}
+
+@Preview(name = "Portrait Mini Gauges", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+fun DashboardPortraitMiniGaugesPreview() {
+    ELM327DashTheme {
+        DashboardScreen(
+            connectionState = ConnectionState.Connected("OBDII ELM327 v1.5", "ISO 15765-4 CAN"),
+            telemetry = PreviewTelemetry.copy(
+                intakeManifoldKpa = 68, // -0.33 bar (left of vertical zero!)
+                intakeAirTempC = -4,    // -4 °C (left of vertical zero!)
+            ),
+            settings = DashboardSettings(
+                activeVehicleName = "Twingo 2",
+                telemetryDisplayStyle = TelemetryDisplayStyle.MINI_GAUGES,
+            ),
+            onOpenBluetoothPicker = {},
+            onToggleDemoMode = {},
+            onOpenDtcDialog = {},
+            onOpenSettings = {},
+            onToggleTelemetryStyle = {},
             onResetTrip = {},
         )
     }
@@ -1042,6 +1367,32 @@ fun DashboardLandscapePreview() {
             onToggleDemoMode = {},
             onOpenDtcDialog = {},
             onOpenSettings = {},
+            onToggleTelemetryStyle = {},
+            onResetTrip = {},
+        )
+    }
+}
+
+@Preview(name = "Landscape Mini Gauges", widthDp = 891, heightDp = 412, showBackground = true)
+@Composable
+fun DashboardLandscapeMiniGaugesPreview() {
+    ELM327DashTheme {
+        DashboardScreen(
+            connectionState = ConnectionState.DemoMode,
+            telemetry = PreviewTelemetry.copy(
+                rpm = 6750,
+                speedKmh = 176,
+                estimatedGear = "5",
+                intakeManifoldKpa = 188, // +0.87 bar (right of vertical zero!)
+            ),
+            settings = DashboardSettings(
+                telemetryDisplayStyle = TelemetryDisplayStyle.MINI_GAUGES,
+            ),
+            onOpenBluetoothPicker = {},
+            onToggleDemoMode = {},
+            onOpenDtcDialog = {},
+            onOpenSettings = {},
+            onToggleTelemetryStyle = {},
             onResetTrip = {},
         )
     }

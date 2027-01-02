@@ -3,6 +3,7 @@ package com.elm327.dashboard.data
 import android.content.Context
 import com.elm327.dashboard.obd.DashboardSettings
 import com.elm327.dashboard.obd.FuelType
+import com.elm327.dashboard.obd.TelemetryDisplayStyle
 import com.elm327.dashboard.obd.VehicleProfile
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,9 +22,14 @@ class SettingsStorage(context: Context) {
         val storedActiveId = prefs.getString(KEY_ACTIVE_VEHICLE_ID, null)
         val activeVehicle = vehicles.firstOrNull { it.id == storedActiveId } ?: vehicles.first()
 
+        val styleName = prefs.getString(KEY_TELEMETRY_STYLE, TelemetryDisplayStyle.CARDS.name)
+        val telemetryStyle = TelemetryDisplayStyle.entries.firstOrNull { it.name == styleName }
+            ?: TelemetryDisplayStyle.CARDS
+
         val settings = DashboardSettings(
             useMph = prefs.getBoolean(KEY_USE_MPH, false),
             useFahrenheit = prefs.getBoolean(KEY_USE_FAHRENHEIT, false),
+            telemetryDisplayStyle = telemetryStyle,
             keepScreenOn = prefs.getBoolean(KEY_KEEP_SCREEN_ON, true),
             autoReconnect = prefs.getBoolean(KEY_AUTO_RECONNECT, false),
             lastDeviceAddress = prefs.getString(KEY_LAST_ADDRESS, null),
@@ -73,6 +79,7 @@ class SettingsStorage(context: Context) {
         prefs.edit()
             .putBoolean(KEY_USE_MPH, settings.useMph)
             .putBoolean(KEY_USE_FAHRENHEIT, settings.useFahrenheit)
+            .putString(KEY_TELEMETRY_STYLE, settings.telemetryDisplayStyle.name)
             .putBoolean(KEY_KEEP_SCREEN_ON, settings.keepScreenOn)
             .putBoolean(KEY_AUTO_RECONNECT, settings.autoReconnect)
             .putString(KEY_LAST_ADDRESS, settings.lastDeviceAddress)
@@ -147,6 +154,7 @@ class SettingsStorage(context: Context) {
     companion object {
         private const val KEY_USE_MPH = "use_mph"
         private const val KEY_USE_FAHRENHEIT = "use_fahrenheit"
+        private const val KEY_TELEMETRY_STYLE = "telemetry_display_style"
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         private const val KEY_AUTO_RECONNECT = "auto_reconnect"
         private const val KEY_LAST_ADDRESS = "last_device_address"

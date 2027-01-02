@@ -99,6 +99,16 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onOpenSettings = { showSettingsSheet = true },
+                    onToggleTelemetryStyle = {
+                        viewModel.updateSettings { current ->
+                            val nextStyle = if (current.telemetryDisplayStyle == com.elm327.dashboard.obd.TelemetryDisplayStyle.CARDS) {
+                                com.elm327.dashboard.obd.TelemetryDisplayStyle.MINI_GAUGES
+                            } else {
+                                com.elm327.dashboard.obd.TelemetryDisplayStyle.CARDS
+                            }
+                            current.copy(telemetryDisplayStyle = nextStyle)
+                        }
+                    },
                     onResetTrip = { viewModel.resetTripStats() },
                 )
 

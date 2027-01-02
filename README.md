@@ -25,7 +25,7 @@
 
 ## Téléchargement
 
-Téléchargez la dernière version de l'APK directement depuis les [**Releases GitHub**](https://github.com/gringo1er-rgb/elm327-dashboard/releases/latest) (`ELM327Dash-1.2.0.apk`).
+Téléchargez la dernière version de l'APK directement depuis les [**Releases GitHub**](https://github.com/gringo1er-rgb/elm327-dashboard/releases/latest) (`ELM327Dash-1.3.0.apk`).
 
 ---
 
@@ -34,6 +34,7 @@ Téléchargez la dernière version de l'APK directement depuis les [**Releases G
 - **Compteurs analogiques à aiguilles animées** (`Canvas` Jetpack Compose) :
   - **Compte-tours (RPM)** avec zone d'alerte, zone rouge, valeur numérique intégrée, pic `MAX` et **barre de Shift-Lights 12 LEDs**.
   - **Compteur de vitesse** (`km/h` ou `mph`) avec arc lumineux dynamique et vitesse maximale atteinte.
+  - **Petits compteurs analogiques au choix** : bascule en un appui (**Cartes / Compteurs**) pour afficher les valeurs secondaires sous forme de cadrans à aiguilles — **montants depuis la gauche** (température moteur, charge, papillon, carburant, consommation, huile, MAF) ou **bidirectionnels autour d'un zéro vertical à 12 h** selon la grandeur mesurée (Turbo/MAP `−1 ← 0 → +1,5 bar`, air d'admission `−30 ← 0° → +60 °C`, batterie `10,5 ← 13 V → 15,5 V`).
   - Animation fluide par ressort (spring) pour absorber les intervalles de lecture OBD-II sans saccades.
 - **Interface responsive (Portrait & Paysage)** :
   - **Mode Paysage / Tablette / Support voiture** : combiné 3 colonnes (Compte-tours à gauche, hub central rapport engagé + shift-lights + trajet + télémétrie, Vitesse à droite).
@@ -61,9 +62,9 @@ Téléchargez la dernière version de l'APK directement depuis les [**Releases G
 
 ## Captures d'écran
 
-| Vue Portrait | Cockpit Paysage | Diagnostic OBD (DTC) |
-| :---: | :---: | :---: |
-| <img src="docs/screenshots/portrait.png" alt="Vue Portrait" width="220" /> | <img src="docs/screenshots/landscape.png" alt="Cockpit Paysage" width="440" /> | <img src="docs/screenshots/dtc.png" alt="Diagnostic DTC" width="220" /> |
+| Vue Portrait (Cartes) | Vue Portrait (Petits compteurs) | Cockpit Paysage | Diagnostic OBD (DTC) |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/portrait.png" alt="Vue Portrait Cartes" width="180" /> | <img src="docs/screenshots/portrait-mini-gauges.png" alt="Vue Portrait Petits compteurs" width="180" /> | <img src="docs/screenshots/landscape.png" alt="Cockpit Paysage" width="360" /> | <img src="docs/screenshots/dtc.png" alt="Diagnostic DTC" width="180" /> |
 
 ---
 
